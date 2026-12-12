@@ -12,7 +12,7 @@ Initial architecture captured in `docs/ARCHITECTURE.md`. No Rust source code or 
 
 Prove the minimal Freehand loop end-to-end in Rust with Moonshot (`kimi 3.1`) and OpenRouter (`deepseek` flash):
 
-- Cargo workspace (`mfh-core` library + `mfh` binary) and TOML profile config (`profiles.kimi`, `profiles.flash`).
+- Cargo workspace (`mfh-core` library + `mfh` binary) with `rust-toolchain.toml`, `[workspace.lints.cargo] default = "deny"`, `deny.toml`, `justfile`, `.forgejo/workflows/ci-linux.yml`, and TOML profile config (`profiles.kimi`, `profiles.flash`).
 - `OpenAIChat` SSE client with stall timeout, cancellation, `reasoning_content` echo/fill, OpenRouter `reasoning_details` merging, and `usage.cost` / pricing accounting.
 - `bash` tool with process-group isolation (`killpg`), model-set `timeout_s`, output file logging, middle truncation, and `shell_environment_policy`.
 - Editable `transcript.json` with SHA-256 detection, `transcript.last_good.json` rollback, external call trace, and per-turn resource meter line.

@@ -10,6 +10,7 @@ Build the minimal, self-contained Rust foundation of `mfh`: a headless coding-ag
 - **Session profile immutability:** A session locks `(profile, model)` at creation. Passing a conflicting `-m <other>` on `mfh -c` must fail rather than mutate the session.
 - **No live API calls in tests:** All automated tests run offline against a scripted fake `ChatClient`.
 - **File size discipline:** Keep individual source files focused and under ~200 lines where practical.
+- **Build & CI parity:** `justfile` is the single source of truth (`just ci` = `fmt-check`, `lint`, `license-audit`, `test`, `build`); all cargo commands except `fmt`/`clean` use `--locked`; `rust-toolchain.toml` (`1.100.1`) is the sole toolchain pin; `[workspace.lints.cargo] default = "deny"` + `[lints] workspace = true` on every member; Forgejo Actions only (`.forgejo/workflows/ci-linux.yml`, no SARIF/GitHub-only steps, no MSRV since `mfh` is an application).
 - **Out of scope:** Folder trust, `AGENTS.md`/`SKILL.md`, user hooks, overflow compaction (Phase 2); CLI add-ons & `codemode` (Phase 3); inline `ratatui` HUD, vim scrollback, `/commands`, `/undo` (Phase 4).
 
 ## Approach
@@ -25,9 +26,15 @@ Build the minimal, self-contained Rust foundation of `mfh`: a headless coding-ag
 ### Module / File Boundaries
 
 ```text
-Cargo.toml                        # Workspace root (Rust 2024 edition)
+Cargo.toml                        # Workspace root (Rust 2024, [workspace.lints.cargo] default = "deny")
+Cargo.lock                        # Tracked lockfile enforced via --locked
+rust-toolchain.toml               # Sole toolchain pin (channel = "1.100.1", rustfmt/clippy/rust-analyzer)
+deny.toml                         # Minimal permissive license allow-list audited by cargo-deny
+justfile                          # fmt, fmt-check, lint, license-audit, test, build, install, clean, stats, ci
+.forgejo/workflows/ci-linux.yml   # Linux PR/dispatch workflow calling `rustup show` + `just ci`
 crates/
   mfh-core/
+    Cargo.toml                    # [lints] workspace = true
     src/
       lib.rs                      # Public re-exports + embedded ~200-word prompt template
       error.rs                    # CoreError, ApiError (status, body, retryable classification)
@@ -43,6 +50,7 @@ crates/
       meter.rs                    # Token/cost accounting + `[harness] ...` status line formatter
       agent.rs                    # ReAct loop: caps, transcript sync, retries, bash dispatch, event emission
   mfh/
+    Cargo.toml                    # [lints] workspace = true, [[bin]] name = "mfh"
     src/
       main.rs                     # clap CLI (-p, -c, -m, --session, sessions), Ctrl-C -> CancellationToken, headless printer
 ```
@@ -107,7 +115,7 @@ impl<C: ChatClient> Agent<C> {
 
 ## Checkpoints
 
-1. `cargo test` passes completely offline:
+1. `just ci` passes cleanly offline (`fmt-check`, `clippy -D warnings`, Cargo default lints denied, `cargo deny check licenses` with zero unmatched allowances, `cargo test --locked --workspace --all-targets`, `cargo build --locked --release`):
    - SSE parser merges streamed `content`, `tool_calls`, `reasoning_content`, OpenRouter indexed `reasoning_details`, and `usage` / `usage.cost`.
    - Wire builder echoes `reasoning_content` and fills `""` on tool-call assistant turns when `fill_empty_reasoning = true`.
    - `bash` kills entire process groups on timeout/cancel, filters env per `ShellEnvPolicy`, logs full output to `outputs/`, and middle-truncates returned text.

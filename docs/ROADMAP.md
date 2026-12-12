@@ -12,11 +12,11 @@ Initial architecture captured in `docs/ARCHITECTURE.md`. No Rust source code or 
 
 Prove the minimal Freehand loop end-to-end in Rust with Moonshot (`kimi 3.1`) and OpenRouter (`deepseek` flash):
 
-- Cargo workspace (`core` library + `cli` binary) and TOML profile config (`profiles.kimi`, `profiles.flash`).
+- Cargo workspace (`mfh-core` library + `mfh` binary) and TOML profile config (`profiles.kimi`, `profiles.flash`).
 - `OpenAIChat` SSE client with stall timeout, cancellation, `reasoning_content` echo/fill, OpenRouter `reasoning_details` merging, and `usage.cost` / pricing accounting.
 - `bash` tool with process-group isolation (`killpg`), model-set `timeout_s`, output file logging, middle truncation, and `shell_environment_policy`.
 - Editable `transcript.json` with SHA-256 detection, `transcript.last_good.json` rollback, external call trace, and per-turn resource meter line.
-- Headless execution (`myfreehand -p "..." -m <profile>`) and session resume (`-c`).
+- Headless execution (`mfh -p "..." -m <profile>`) and session resume (`mfh -c`).
 
 ## Phase 2 — Trust, Context & User Hooks
 
@@ -30,7 +30,7 @@ Make the harness safe and ergonomic for daily repositories:
 
 Add the composable extension layer:
 
-- CLI add-on discovery (`--describe` + JSON stdin/stdout contract) and a direct `myfreehand addon` test/list subcommand.
+- CLI add-on discovery (`--describe` + JSON stdin/stdout contract) and a direct `mfh addon` test/list subcommand.
 - `codemode(code)` tool exposing `api()`, parallel `tools.<addon>(args)`, and session `store`/`load`.
 - First reference add-ons (e.g. sidecar/local model router or classifier, web fetch/search, optional MCP Unix-socket bridge).
 

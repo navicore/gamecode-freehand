@@ -2,21 +2,20 @@
 
 ## Current State
 
-Initial architecture captured in `docs/ARCHITECTURE.md`. No Rust source code or Cargo workspace exists yet.
+Phase 1 headless MVP is complete (`crates/mfh-core` + `crates/mfh`): `just ci` passes offline and live smoke tests succeeded against Kimi Code (`k3.1-pro`, including `mfh -c` resume with prefix caching) and OpenRouter (`deepseek/deepseek-v4.1-flash`, including `usage.cost`). Ready for Phase 2.
 
-## Open Decisions Before Phase 1
+## Open Decisions Before Phase 3
 
 - Pick the `codemode` JS host (`rquickjs` embedded vs. external `bun`/`node` subprocess).
 
-## Phase 1 — Headless Core MVP (`-p` mode)
+## Phase 1 — Headless Core MVP (`-p` mode) — *Done*
 
-Prove the minimal Freehand loop end-to-end in Rust with Moonshot (`kimi 3.1`) and OpenRouter (`deepseek` flash):
-
-- Cargo workspace (`mfh-core` library + `mfh` binary) with `rust-toolchain.toml`, `[workspace.lints.cargo] default = "deny"`, `deny.toml`, `justfile`, `.forgejo/workflows/ci-linux.yml`, and TOML profile config (`profiles.kimi`, `profiles.flash`).
-- `OpenAIChat` SSE client with stall timeout, cancellation, `reasoning_content` echo/fill, OpenRouter `reasoning_details` merging, and `usage.cost` / pricing accounting.
-- `bash` tool with process-group isolation (`killpg`), model-set `timeout_s`, output file logging, middle truncation, and `shell_environment_policy`.
-- Editable `transcript.json` with SHA-256 detection, `transcript.last_good.json` rollback, external call trace, and per-turn resource meter line.
-- Headless execution (`mfh -p "..." -m <profile>`) and session resume (`mfh -c`).
+- [x] Cargo workspace (`mfh-core` library + `mfh` binary) with `rust-toolchain.toml`, `[workspace.lints.cargo] default = "deny"`, `deny.toml`, `justfile`, `.forgejo/workflows/ci-linux.yml`, and TOML profile config (`profiles.kimi`, `profiles.flash`).
+- [x] `OpenAIChatClient` SSE client with stall timeout, cancellation, `reasoning_content` echo/fill, OpenRouter `reasoning_details` merging, and `usage.cost` / pricing accounting.
+- [x] `bash` tool with process-group isolation (`killpg`), model-set `timeout_s`, required `description`, output file logging, middle truncation, and `ShellEnvPolicy`.
+- [x] Editable `transcript.json` with SHA-256 detection, `transcript.last_good.json` rollback, unpaired tool-call repair, external call trace, and per-turn resource meter line.
+- [x] Headless execution (`mfh -p "..." -m <profile>`), exact-`cwd` resume (`mfh -c`, `--session <prefix>`), and `mfh sessions`.
+- [x] Manual live smoke tests against Kimi Code (`k3.1-pro`) and OpenRouter (`deepseek/deepseek-v4.1-flash`).
 
 ## Phase 2 — Trust, Context & User Hooks
 

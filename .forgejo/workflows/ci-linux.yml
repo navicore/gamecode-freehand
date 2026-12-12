@@ -1,0 +1,39 @@
+# This workflow ONLY calls just commands. The justfile is the source of truth.
+name: CI (Linux)
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: extractions/setup-just@v2
+
+      - name: Select repository Rust toolchain
+        run: rustup show
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      # Use an install dir that exists on the runner and is on PATH.
+      # ~/.cargo/bin is NOT safe: images with system-wide Rust (not
+      # rustup-installed) have no such directory.
+      - name: Install cargo-deny
+        run: |
+          curl -sL https://github.com/EmbarkStudios/cargo-deny/releases/download/0.20.2/cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz \
+            | tar xz -C /usr/local/bin --strip-components=1 --wildcards '*/cargo-deny'
+          cargo deny --version
+
+      - name: Run CI checks
+        run: just ci

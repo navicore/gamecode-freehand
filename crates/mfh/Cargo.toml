@@ -1,0 +1,19 @@
+[package]
+name = "mfh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "mfh"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+mfh-core = { path = "../mfh-core" }
+tokio.workspace = true
+tokio-util.workspace = true

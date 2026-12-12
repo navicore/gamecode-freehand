@@ -1,6 +1,6 @@
 # Architecture
 
-*Status: Pre-implementation design baseline (no source code yet).*
+*Status: Phase 1 headless MVP implemented (`crates/mfh-core` + `crates/mfh`). Phases 2–4 remain planned.*
 
 ## Context & Scope
 
@@ -28,22 +28,16 @@
 
 ## Building Blocks
 
-Planned module boundaries (library core decoupled from terminal UI via typed `Event` streams):
+Workspace crates (`mfh-core` library decoupled from `mfh` binary via `AgentEvent` streams):
 
-- **`core::config` & `core::profiles`** — Loads user config (`~/.config/mfh/config.toml`). Each profile declaratively configures `base_url`, `api_key_env`, `model`, `context_window`, `extra_headers`, `extra_body` (e.g. Moonshot `reasoning_effort` vs OpenRouter `reasoning.effort`), `echo_reasoning`, `fill_empty_reasoning`, and optional `pricing`.
-- **`core::provider`** — Single `OpenAIChat` HTTP/SSE client with stall timeout and cancellation token. Preserves `reasoning_content` (filling `""` on tool-call assistant turns when configured for Moonshot/DeepSeek) and merges/round-trips OpenRouter's indexed `delta.reasoning_details`. Reads OpenRouter `usage.cost` when present, falling back to profile pricing.
-- **`core::session` & `core::transcript`** — Owns the session directory (`transcript.json`, `meta.json`, `outputs/`, `journal.jsonl`, `.state/transcript.last_good.json`).
+- **`mfh_core::config`** *(implemented)* — Resolves XDG paths (`~/.config/mfh/config.toml`, `~/.local/share/mfh/{sessions,traces}`, overrideable via `MFH_HOME`) and loads declarative profiles (`base_url`, `api_key_env`, `model`, `context_window`, `extra_headers`, `extra_body`, `echo_reasoning`, `fill_empty_reasoning`, `pricing`, `shell_env`).
+- **`mfh_core::provider`** *(implemented)* — `ChatClient` trait + `OpenAIChatClient` HTTP/SSE client (`provider/mod.rs`, `provider/sse.rs`, `provider/wire.rs`) with stall timeout and `CancellationToken`. Preserves `reasoning_content` (filling `""` on tool-call turns when configured), merges/round-trips OpenRouter's indexed `delta.reasoning_details`, and reads OpenRouter `usage.cost` when present.
+- **`mfh_core::session` & `mfh_core::transcript`** *(implemented)* — Owns the session directory (`prompt.md`, `transcript.json`, `meta.json`, `outputs/`, `journal.jsonl`, `.state/transcript.last_good.json`, `.state/session.lock` via `flock`) and external call traces (`traces/<id>/`).
   - *Invariants:* `profile` + `model` are immutable once created; `transcript.last_good.json` only advances after an accepted API response; SHA-256 check runs before every model call and mid-turn (preserving current-turn tail items); full call traces live *outside* the session directory so the model does not re-read pruned context.
-- **`core::agent`** — The ReAct loop: checks turn/cost caps, reloads edited transcripts, delivers queued user messages, streams model output, dispatches tool calls, appends the per-turn meter (`[harness] turn N | context X / Y tokens | total in A (cached B) out C | $D | T min elapsed`), and falls back to overflow compaction only on context-limit errors.
-- **`core::bash`** — Single shell tool (`command`, `timeout_s`, human-facing `description`). Runs in its own process group (`setsid`/`killpg`), writes full output to `outputs/tNNN_cK.txt`, returns middle-truncated text + full path, and filters env vars via `shell_environment_policy`.
-- **`core::addons` & `core::codemode`** — Discovers executables in user-configured add-on directories under the CLI contract:
-  - `<addon> --describe` → JSON metadata/schema (invoked lazily via `api()` inside `codemode`)
-  - `<addon>` → reads one JSON object on `stdin`, writes one JSON value on `stdout`; non-zero exit + `stderr` returns an error
-  - `codemode(code)` runs async JS exposing `api()`, `tools.<addon>(args)`, and session-scoped `store(k, v)`/`load(k)`.
-- **`core::context`** — Builds the first-message `<context>` block: environment info, user/project `AGENTS.md` hierarchy, and `SKILL.md` index (`name`, `description`, `path`). Repository instructions and skills load *only* for explicitly trusted directories.
-- **`core::hooks`** — Runs user-only lifecycle executables (`on_session_start`, `pre_bash`, `post_bash`, `post_turn`) with JSON event payloads on stdin. A non-zero `pre_bash` exit blocks execution and returns its stderr/stdout to the model as the refusal reason.
-- **`core::snapshots` (optional phase)** — Shadow git object store outside the repository for per-turn `/undo`, never mutating the project's `.git`.
-- **`cli` / `tui` (`mfh` binary)** — Hybrid CLI + HUD interface built with `ratatui` in **inline mode** (no alternate screen during normal sessions). Completed lines/blocks stream upward into the native terminal scrollback buffer (lively scrolling + native copy/tmux scrollback), while `ratatui` renders the pinned bottom HUD (live streaming tail/activity, input editor, model/context/cost meter, `/` & `@` pickers). Pressing `/` or `?` from normal/inspect mode opens an on-demand vim-style scrollback & search view (`j`/`k`, `Ctrl-d`/`Ctrl-u`, `g`/`G`, `/`, `?`, `n`/`N`, `q` to return) over the in-memory rendered transcript without chunked-page jumps. Also supports `-c` resume, `-p` headless mode, `-m <profile>`, and Markdown `/commands`.
+- **`mfh_core::agent` & `mfh_core::meter`** *(implemented)* — The ReAct loop (`agent/mod.rs`, `agent/steps.rs`): checks turn/cost caps, reloads edited transcripts, retries transient API errors, auto-reverts rejected edits to `last_good`, repairs unpaired tool calls, dispatches `bash`, and appends the per-turn meter (`[harness] turn N | context X / Y tokens | total in A (cached B) out C | $D | T min elapsed`).
+- **`mfh_core::bash`** *(implemented)* — Single shell tool (`command`, required human-facing `description`, optional `timeout_s`). Runs in its own process group (`setsid`/`killpg`), writes full output to `outputs/tNNN_cK.txt`, returns UTF-8-safe middle-truncated text + full path, and filters env vars via `ShellEnvPolicy`.
+- **`mfh` binary (`crates/mfh/src/main.rs`)** *(Phase 1 headless implemented; Phase 4 HUD planned)* — Currently supports `mfh -p <prompt>`, `mfh -c` (exact-`cwd` resume), `--session <prefix>`, `-m <profile>`, and `mfh sessions`, streaming activity/meter to `stderr` and only the final reply to `stdout`. Phase 4 adds the hybrid inline `ratatui` bottom HUD + vim-style `/` & `?` scrollback search view.
+- **`mfh_core::context`, `hooks`, `addons`, `codemode`, `snapshots`** *(planned, Phases 2–4)* — Folder trust gating `AGENTS.md`/`SKILL.md`, external JSON-over-stdio hooks (`pre_bash` blocking), CLI add-on contract (`--describe` + JSON stdin/stdout) + JS `codemode`, overflow compaction fallback, and non-invasive shadow-store `/undo`.
 
 ## Crosscutting Concepts
 
@@ -56,5 +50,5 @@ Planned module boundaries (library core decoupled from terminal UI via typed `Ev
 
 ## Open Decisions
 
-One implementation choice remains open before scaffolding:
+One implementation choice remains open before Phase 3:
 1. **`codemode` JS host:** Embedded QuickJS-ng (`rquickjs`, single zero-dependency binary) vs. external `bun`/`node` NDJSON subprocess (pure-Rust build, faster compiles).

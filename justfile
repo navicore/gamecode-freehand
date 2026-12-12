@@ -27,9 +27,9 @@ test:
 build:
     cargo build --locked --release
 
-# Install the mfh binary into ~/.cargo/bin
+# Install the gc binary into ~/.cargo/bin
 install:
-    cargo install --path crates/mfh --locked --force
+    cargo install --path crates/gamecode --locked --force
 
 # Remove build artifacts
 clean:
@@ -47,5 +47,5 @@ stats:
     @scc crates/ --by-file --no-cocomo -s lines -i rs | head -20
     @echo ""
     @echo "=== Module tree ==="
-    @cargo modules structure -p mfh-core --lib 2>/dev/null \
+    @cargo modules structure -p gamecode-core --lib 2>/dev/null \
       || echo "(install cargo-modules for the module tree: cargo install cargo-modules)"

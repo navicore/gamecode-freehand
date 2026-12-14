@@ -42,7 +42,9 @@ pub fn render_screen(
     } else {
         0u16
     };
-    let input_lines = view.editor.text().lines().count().max(1);
+    // `str::lines()` drops a trailing empty row, so "draft\n" would keep the
+    // editor one row high even though the cursor is already on line two.
+    let input_lines = view.editor.text().split('\n').count().max(1);
     let input_box_h = (input_lines.clamp(1, 5) as u16) + 2; // +2 for top/bottom borders
 
     let chunks = Layout::default()
@@ -81,18 +83,22 @@ pub fn render_screen(
         "INSERT" => Color::Green,
         _ => Color::Magenta,
     };
-    let title = if view.busy {
-        format!(" [{mode}] Queue follow-up (Esc interrupts) ")
-    } else {
-        format!(" [{mode}] ")
-    };
-    let input_block = Block::default()
+    let mut input_block = Block::default()
         .borders(Borders::TOP | Borders::BOTTOM)
         .border_style(Style::default().fg(Color::DarkGray))
-        .title(Span::styled(
-            title,
-            Style::default().fg(mode_color).add_modifier(Modifier::BOLD),
+        .title_bottom(
+            Line::from(Span::styled(
+                format!(" {mode} "),
+                Style::default().fg(mode_color).add_modifier(Modifier::BOLD),
+            ))
+            .right_aligned(),
+        );
+    if view.busy {
+        input_block = input_block.title(Span::styled(
+            " Queue follow-up (Esc interrupts) ",
+            Style::default().fg(Color::Yellow),
         ));
+    }
     let inner = input_block.inner(chunks[2]);
     let (cur_row, cur_col) = view.editor.cursor_row_col();
     let visible_rows = inner.height.max(1) as usize;
@@ -394,4 +400,17 @@ pub fn wrap_line(line: &Line<'static>, width: usize) -> Vec<Line<'static>> {
         out.push(Line::from(Span::styled(cur, style)));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn trailing_newline_counts_as_another_input_row() {
+        // Rendering uses split('\n'), not str::lines(), which drops this row.
+        assert_eq!("draft".lines().count(), 1);
+        assert_eq!("draft\n".lines().count(), 1);
+        assert_eq!("draft\n".split('\n').count(), 2);
+        assert_eq!("draft\nnext".split('\n').count(), 2);
+        assert_eq!("draft\nnext\n".split('\n').count(), 3);
+    }
 }

@@ -4,7 +4,6 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -88,6 +87,19 @@ impl SearchState {
     pub fn current_line(&self) -> Option<usize> {
         self.current.and_then(|i| self.matches.get(i).copied())
     }
+}
+
+const MOUSE_CAPTURE_ENABLE: &str = "\x1b[?1000h\x1b[?1006h";
+const MOUSE_CAPTURE_DISABLE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1015l\x1b[?1000l";
+
+pub fn enable_wheel_capture<W: io::Write>(stdout: &mut W) -> io::Result<()> {
+    stdout.write_all(MOUSE_CAPTURE_ENABLE.as_bytes())?;
+    stdout.flush()
+}
+
+pub fn disable_wheel_capture<W: io::Write>(stdout: &mut W) -> io::Result<()> {
+    stdout.write_all(MOUSE_CAPTURE_DISABLE.as_bytes())?;
+    stdout.flush()
 }
 
 /// Velocity-sensitive wheel/trackpad scroll accelerator (matching Pi's feel:
@@ -320,11 +332,11 @@ pub fn open_in_pager(
     last_output: Option<&Path>,
 ) -> io::Result<()> {
     let _ = disable_raw_mode();
-    let _ = execute!(
-        terminal.backend_mut(),
-        DisableMouseCapture,
-        LeaveAlternateScreen
-    );
+    {
+        let backend = terminal.backend_mut();
+        let _ = disable_wheel_capture(backend);
+        let _ = execute!(backend, LeaveAlternateScreen);
+    }
 
     let temp_path = if last_output.is_some_and(Path::is_file) {
         None
@@ -346,11 +358,11 @@ pub fn open_in_pager(
         let _ = fs::remove_file(p);
     }
 
-    let _ = execute!(
-        terminal.backend_mut(),
-        EnterAlternateScreen,
-        EnableMouseCapture
-    );
+    {
+        let backend = terminal.backend_mut();
+        let _ = execute!(backend, EnterAlternateScreen);
+        let _ = enable_wheel_capture(backend);
+    }
     let _ = enable_raw_mode();
     terminal.clear()?;
     Ok(())

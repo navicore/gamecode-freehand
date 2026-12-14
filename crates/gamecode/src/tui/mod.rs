@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crossterm::event::{
-    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, KeyboardEnhancementFlags, MouseEventKind,
-    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind,
+    KeyModifiers, KeyboardEnhancementFlags, MouseEventKind, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
 use crossterm::terminal::{
@@ -31,7 +31,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::tui::input::{EditorOutcome, InputEditor, scan_project_files};
 use crate::tui::render::{FrameView, MarkdownStreamer, render_screen};
-use crate::tui::scrollback::{SearchDir, TranscriptPane};
+use crate::tui::scrollback::{
+    SearchDir, TranscriptPane, disable_wheel_capture, enable_wheel_capture,
+};
 use crate::tui::slash::{SlashAction, SlashContext};
 
 pub struct InteractiveOpts {
@@ -52,12 +54,11 @@ impl TerminalGuard {
     fn enter() -> io::Result<Self> {
         enable_raw_mode()?;
         let mut stdout = io::stdout();
-        execute!(
-            stdout,
-            EnterAlternateScreen,
-            EnableMouseCapture,
-            EnableBracketedPaste
-        )?;
+        execute!(stdout, EnterAlternateScreen, EnableBracketedPaste)?;
+        // Only button/wheel reporting + SGR coordinates. Crossterm's broad
+        // EnableMouseCapture also enables drag and all-motion reporting
+        // (1002/1003), which needlessly floods tmux during pointer movement.
+        enable_wheel_capture(&mut stdout)?;
         // Probe Kitty CSI-u support (DA1 sentinel). Direct Ghostty/Kitty/WezTerm answer yes;
         // tmux answers no and instead requires xterm modifyOtherKeys level 2 (`\x1b[>4;2m`),
         // after which tmux (`extended-keys on`, `csi-u`) emits `\x1b[13;2u` for Shift+Enter.
@@ -90,12 +91,8 @@ impl Drop for TerminalGuard {
             let _ = stdout.write_all(b"\x1b[>4;0m");
             let _ = stdout.flush();
         }
-        let _ = execute!(
-            stdout,
-            DisableBracketedPaste,
-            DisableMouseCapture,
-            LeaveAlternateScreen
-        );
+        let _ = disable_wheel_capture(&mut stdout);
+        let _ = execute!(stdout, DisableBracketedPaste, LeaveAlternateScreen);
         let _ = disable_raw_mode();
     }
 }

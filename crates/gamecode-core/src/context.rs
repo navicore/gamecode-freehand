@@ -80,6 +80,16 @@ pub fn build_context_block(paths: &Paths, config: &Config, cwd: &Path, trusted: 
         ));
     }
 
+    if !config.mcp_servers.is_empty() {
+        let names: Vec<&str> = config.mcp_servers.keys().map(String::as_str).collect();
+        parts.push(format!(
+            "<mcp_servers>\nConfigured MCP servers mounted as codemode namespaces \
+             (`await api(\"<name>\")` for tool schemas, `await tools.<name>.<tool>(args)` to call) \
+             and callable from bash via `gc mcp tools/call`: {}\n</mcp_servers>",
+            names.join(", ")
+        ));
+    }
+
     format!("<context>\n{}\n</context>\n\n", parts.join("\n"))
 }
 

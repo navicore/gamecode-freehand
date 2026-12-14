@@ -15,6 +15,7 @@ use crate::config::{Config, Paths, Profile};
 use crate::context;
 use crate::error::CoreError;
 use crate::events::{AgentEvent, StopReason, TurnOutcome};
+use crate::mcp::McpRegistry;
 use crate::meter;
 use crate::provider::ChatClient;
 use crate::session::{self, SessionDir};
@@ -43,6 +44,7 @@ pub struct Agent<C: ChatClient + 'static> {
     pub(super) system_prompt: String,
     pub(super) transcript: Transcript,
     pub(super) addons: AddonRegistry,
+    pub(super) mcp: McpRegistry,
     pub(super) client: Arc<C>,
     pub(super) events: mpsc::UnboundedSender<AgentEvent>,
     pub(super) run_started: Instant,
@@ -64,6 +66,7 @@ impl<C: ChatClient + 'static> Agent<C> {
             context::build_context_block(&opts.paths, &opts.config, &opts.workdir, trusted);
         let prompt_template = format!("{DEFAULT_PROMPT}\n{ctx_block}");
         let addons = AddonRegistry::discover(&opts.paths, &opts.config);
+        let mcp = McpRegistry::new(opts.config.mcp_servers.clone());
         let session = SessionDir::create(
             &opts.paths.sessions_dir,
             &opts.paths.traces_dir,
@@ -82,6 +85,7 @@ impl<C: ChatClient + 'static> Agent<C> {
             system_prompt,
             transcript,
             addons,
+            mcp,
             client: Arc::new(client),
             events,
             run_started: Instant::now(),
@@ -117,6 +121,7 @@ impl<C: ChatClient + 'static> Agent<C> {
         profile.model = session.meta.model.clone();
         let system_prompt = session.read_prompt()?;
         let addons = AddonRegistry::discover(&opts.paths, &opts.config);
+        let mcp = McpRegistry::new(opts.config.mcp_servers.clone());
         let transcript = Transcript::load_existing(
             session.transcript_path(),
             session.last_good_path(),
@@ -131,6 +136,7 @@ impl<C: ChatClient + 'static> Agent<C> {
             system_prompt,
             transcript,
             addons,
+            mcp,
             client: Arc::new(client),
             events,
             run_started: Instant::now(),
@@ -149,6 +155,18 @@ impl<C: ChatClient + 'static> Agent<C> {
 
     pub fn trace_dir(&self) -> &Path {
         &self.session.trace_dir
+    }
+
+    pub fn meta(&self) -> &crate::session::Meta {
+        &self.session.meta
+    }
+
+    pub fn context_window(&self) -> Option<u64> {
+        self.profile.context_window
+    }
+
+    pub fn transcript_items(&self) -> &[Message] {
+        &self.transcript.items
     }
 
     pub async fn run_turn(

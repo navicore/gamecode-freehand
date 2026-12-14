@@ -1,4 +1,6 @@
 mod commands;
+mod mcp_cmd;
+mod tui;
 
 use std::env;
 use std::io::{self, Read};
@@ -8,12 +10,13 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use gamecode_core::{
     Agent, AgentEvent, Config, CoreError, OpenAIChatClient, Paths, ResumeOpts, StartOpts,
-    StopReason,
+    StopReason, router,
 };
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::commands::{AddonAction, TrustAction};
+use crate::mcp_cmd::McpAction;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -69,6 +72,11 @@ enum Commands {
         #[command(subcommand)]
         action: AddonAction,
     },
+    /// List, inspect, or call configured MCP servers
+    Mcp {
+        #[command(subcommand)]
+        action: McpAction,
+    },
     /// Run a one-shot, tool-free sidecar prompt against a configured profile
     Ask {
         /// Model profile name (defaults to default_profile)
@@ -107,6 +115,7 @@ async fn run() -> Result<ExitCode, CoreError> {
         Some(Commands::Trust { action }) => return commands::run_trust(&paths, action),
         Some(Commands::Skills { cwd }) => return commands::print_skills(&paths, cwd.as_deref()),
         Some(Commands::Addon { action }) => return commands::run_addon(&paths, action).await,
+        Some(Commands::Mcp { action }) => return mcp_cmd::run_mcp(&paths, action).await,
         Some(Commands::Ask {
             profile,
             system,
@@ -116,22 +125,31 @@ async fn run() -> Result<ExitCode, CoreError> {
         None => {}
     }
 
-    let prompt = match cli.prompt {
-        Some(ref p) if p == "-" => read_stdin()?,
-        Some(p) => p,
-        None => {
-            eprintln!(
-                "gc: headless mode requires -p <prompt> (interactive TUI arrives in Phase 4)"
-            );
-            return Ok(ExitCode::from(2));
-        }
-    };
-
     let config = Config::load(&paths.config_file)?;
     let workdir = match cli.cwd {
         Some(dir) => dir,
         None => env::current_dir()?,
     };
+
+    let Some(raw_prompt) = cli.prompt else {
+        tui::run_interactive(tui::InteractiveOpts {
+            paths,
+            config,
+            profile: cli.profile,
+            resume: cli.resume,
+            session_prefix: cli.session,
+            workdir,
+        })
+        .await?;
+        return Ok(ExitCode::SUCCESS);
+    };
+
+    let prompt = if raw_prompt == "-" {
+        read_stdin()?
+    } else {
+        raw_prompt
+    };
+
     let client = OpenAIChatClient::new(config.stall_timeout_s)?;
     let (tx, mut rx) = mpsc::unbounded_channel::<AgentEvent>();
 
@@ -148,11 +166,22 @@ async fn run() -> Result<ExitCode, CoreError> {
             tx,
         )?
     } else {
+        let chosen_profile = match cli.profile {
+            Some(p) => Some(p),
+            None if config.router.enabled => {
+                let picked =
+                    router::select_profile(&config, &client, &prompt, CancellationToken::new())
+                        .await;
+                eprintln!("[gc] routed to profile '{picked}'");
+                Some(picked)
+            }
+            None => None,
+        };
         Agent::start(
             StartOpts {
                 paths,
                 config,
-                profile_name: cli.profile,
+                profile_name: chosen_profile,
                 workdir,
             },
             client,

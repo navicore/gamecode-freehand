@@ -331,6 +331,7 @@ impl<C: ChatClient + 'static> Agent<C> {
             workdir: self.session.meta.workdir.clone(),
             turn: self.session.meta.turn,
             registry: self.addons.clone(),
+            mcp: self.mcp.clone(),
             store: SessionStore::new(self.session.root.join(".state").join("store")),
             client: self.client.clone(),
             sub_call_seq: Arc::new(AtomicUsize::new(0)),

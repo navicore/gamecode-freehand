@@ -95,9 +95,12 @@ fn test_config() -> Config {
         shell_env: ShellEnvPolicy::default(),
         skill_dirs: Vec::new(),
         addon_dirs: Vec::new(),
+        command_dirs: Vec::new(),
         hooks: Default::default(),
         compaction: Default::default(),
         codemode: Default::default(),
+        router: Default::default(),
+        mcp_servers: Default::default(),
         profiles,
     }
 }

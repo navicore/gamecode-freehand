@@ -78,9 +78,12 @@ fn config_with_compaction(compaction: CompactionConfig) -> Config {
         shell_env: ShellEnvPolicy::default(),
         skill_dirs: Vec::new(),
         addon_dirs: Vec::new(),
+        command_dirs: Vec::new(),
         hooks: Default::default(),
         compaction,
         codemode: Default::default(),
+        router: Default::default(),
+        mcp_servers: Default::default(),
         profiles,
     }
 }

@@ -2,7 +2,7 @@
 
 ## Current State
 
-Phases 1, 2, and 3a are complete (`crates/gamecode-core` + `crates/gamecode`, binary `gc`): headless loop, Kimi Code & OpenRouter verified live, folder trust + `AGENTS.md`/`SKILL.md` context loading, executable user hooks, overflow compaction, Unix CLI add-on protocol (`gc addon`), embedded `rquickjs` `codemode` (always-on, concurrent `Promise.allSettled`, `api()`, `store`/`load`, `tools.bash`, `tools.ask`), and `gc ask` all passing `just ci` (24 offline tests). Next up: Phase 3b (Rust MCP bridge) or Phase 4 (inline `ratatui` HUD).
+Phases 1 through 4 are complete (`crates/gamecode-core` + `crates/gamecode`, binary `gc`): headless & interactive split-pane `ratatui` UI (velocity-accelerated trackpad transcript scrolling + pinned `vim-line` modal input + in-place `/` & `?` search), Markdown `/commands` & `@` file mentions, non-invasive shadow-store `/undo` & `/diff`, optional pre-session `[router]`, folder trust + `AGENTS.md`/`SKILL.md`, executable user hooks, overflow compaction, Unix CLI add-ons (`gc addon`), default-on embedded `rquickjs` `codemode`, and pure-Rust MCP bridge (`gc mcp`) all passing `just ci`. Optional future work: ACP v1 editor bridge.
 
 ## Phase 1 — Headless Core MVP (`-p` mode) — *Done*
 
@@ -25,16 +25,20 @@ Phases 1, 2, and 3a are complete (`crates/gamecode-core` + `crates/gamecode`, bi
 - [x] Default-on embedded `rquickjs` `codemode(code, description, timeout_ms?)` tool exposing `api()`, concurrent `tools.bash`, `tools.ask`, `tools.<addon>` / `tools.<ns>.<fn>`, `console.log()`, and session `store`/`load` with memory, stack, and interrupt-handler timeout/cancel limits.
 - [x] One-shot sidecar model query (`gc ask -m <profile>` and `tools.ask` in `codemode`) reusing `config.toml` profiles without mutating the main session.
 
-## Phase 3b — Rust MCP Bridge
+## Phase 3b — Rust MCP Bridge — *Done*
 
-- Pure-Rust MCP client (`gc mcp`, stdio + HTTP JSON-RPC 2.0 + lazy Unix-socket daemon for stateful servers), configured strictly in user `config.toml`.
-- Auto-mount configured MCP servers as `codemode` namespaces (`await api("<server>")` + `await tools.<server>.<tool>(args)`) with zero turn-0 schema bloat.
+- [x] Pure-Rust MCP client (`gc mcp list|tools|call|stop`, stdio + Streamable HTTP JSON-RPC 2.0 + lazy Unix-socket daemon for stateful stdio servers, `${ENV_VAR}` expansion, `-32601` server-request decline), configured strictly in user `config.toml`.
+- [x] Auto-mounted configured MCP servers as `codemode` namespaces (`await api("<server>")` + `await tools.<server>.<tool>(args)`) with 1-line `<mcp_servers>` discovery and zero turn-0 schema bloat.
 
-## Phase 4 — Hybrid Inline `ratatui` HUD & Ergonomics
+## Phase 4 — Split-Pane `ratatui` UI, `vim-line` Input & Ergonomics — *Done*
 
-- Inline `ratatui` bottom HUD (activity/live tail, multi-line input, model/context/cost meter, `/` & `@` pickers) with completed Markdown/tool lines streaming upward into native terminal scrollback.
-- On-demand vim-style scrollback & search view (`/`, `?`, `n`/`N`, `j`/`k`, `Ctrl-d`/`Ctrl-u`, `g`/`G`, `q` to return) over the rendered session transcript, plus `$PAGER` / `$EDITOR` jump for full tool output logs.
-- Esc interrupt, queued follow-up messages, and Markdown `/commands`.
-- Per-turn shadow-store `/undo` snapshots (non-invasive to repo `.git`).
-- Pre-session local routing option (pick `kimi` vs. `flash` profile before locking the session).
-- Optional ACP v1 subcommand for editor integration if desired later.
+- [x] Pi-style split-pane `ratatui` layout: scrollable message history pane on top (auto-follow + velocity-accelerated two-finger trackpad / wheel & `PgUp`/`PgDn` scrolling without disturbing half-entered input) above a stationary bottom input + HUD footer.
+- [x] `vim-line` modal input editor (`[INSERT]` / `[NORMAL]` / `[VISUAL]`, history store, `Shift+Enter` newline with Kitty CSI-u probe + tmux `modifyOtherKeys` `\x1b[>4;2m` fallback, `/` & `@` pickers).
+- [x] In-place `/` & `?` transcript search (`Ctrl-F` or Normal-mode `/`, `?`, `n`/`N`, `Ctrl-L` clear) plus `/open` `$PAGER` jump.
+- [x] Esc interrupt, queued follow-up messages while streaming, and Markdown `/commands` (`~/.config/gamecode/commands/`, `config.command_dirs`, trust-gated repo `.gamecode/commands/`) + `/<skill>` invocation.
+- [x] Per-turn shadow-store `/undo` & `/diff` snapshots under `~/.local/share/gamecode/snapshots/` (non-invasive to repo `.git`).
+- [x] Pre-session local routing option (`[router]` in `config.toml` selecting candidate profile before locking the session).
+
+## Future / Optional
+
+- ACP v1 subcommand (`gc acp`) for editor integration if desired later.

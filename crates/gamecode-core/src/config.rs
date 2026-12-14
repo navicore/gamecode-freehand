@@ -10,15 +10,20 @@ use crate::codemode::CodemodeConfig;
 use crate::compaction::CompactionConfig;
 use crate::error::CoreError;
 use crate::hooks::HooksConfig;
+use crate::mcp::McpServerSpec;
+use crate::router::RouterConfig;
 
 #[derive(Debug, Clone)]
 pub struct Paths {
     pub config_dir: PathBuf,
     pub config_file: PathBuf,
     pub addons_dir: PathBuf,
+    pub commands_dir: PathBuf,
     pub sessions_dir: PathBuf,
     pub traces_dir: PathBuf,
     pub trust_file: PathBuf,
+    pub mcp_dir: PathBuf,
+    pub snapshots_dir: PathBuf,
 }
 
 impl Paths {
@@ -52,10 +57,13 @@ impl Paths {
         Ok(Self {
             config_file: config_dir.join("config.toml"),
             addons_dir: config_dir.join("addons"),
+            commands_dir: config_dir.join("commands"),
             config_dir,
             sessions_dir: data_dir.join("sessions"),
             traces_dir: data_dir.join("traces"),
             trust_file: data_dir.join("trust.json"),
+            mcp_dir: data_dir.join("mcp"),
+            snapshots_dir: data_dir.join("snapshots"),
         })
     }
 
@@ -63,10 +71,13 @@ impl Paths {
         Self {
             config_file: root.join("config.toml"),
             addons_dir: root.join("addons"),
+            commands_dir: root.join("commands"),
             config_dir: root.clone(),
             sessions_dir: root.join("sessions"),
             traces_dir: root.join("traces"),
             trust_file: root.join("trust.json"),
+            mcp_dir: root.join("mcp"),
+            snapshots_dir: root.join("snapshots"),
         }
     }
 }
@@ -91,11 +102,17 @@ pub struct Config {
     #[serde(default)]
     pub addon_dirs: Vec<PathBuf>,
     #[serde(default)]
+    pub command_dirs: Vec<PathBuf>,
+    #[serde(default)]
     pub hooks: HooksConfig,
     #[serde(default)]
     pub compaction: CompactionConfig,
     #[serde(default)]
     pub codemode: CodemodeConfig,
+    #[serde(default)]
+    pub router: RouterConfig,
+    #[serde(default)]
+    pub mcp_servers: BTreeMap<String, McpServerSpec>,
     #[serde(default)]
     pub profiles: BTreeMap<String, Profile>,
 }
@@ -128,6 +145,9 @@ impl Config {
         }
         if self.stall_timeout_s == 0 {
             return Err(CoreError::Config("stall_timeout_s must be >= 1".into()));
+        }
+        for (name, spec) in &self.mcp_servers {
+            spec.validate(name).map_err(CoreError::Config)?;
         }
         Ok(())
     }

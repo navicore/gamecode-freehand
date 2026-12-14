@@ -106,9 +106,12 @@ fn make_config(hooks: HooksConfig) -> Config {
         shell_env: ShellEnvPolicy::default(),
         skill_dirs: Vec::new(),
         addon_dirs: Vec::new(),
+        command_dirs: Vec::new(),
         hooks,
         compaction: Default::default(),
         codemode: CodemodeConfig::default(),
+        router: Default::default(),
+        mcp_servers: Default::default(),
         profiles,
     }
 }
@@ -189,6 +192,7 @@ async fn codemode_parallel_fanout_namespaces_api_store_and_pre_bash_hook() {
         workdir: tmp.path().to_path_buf(),
         turn: 1,
         registry,
+        mcp: Default::default(),
         store: SessionStore::new(tmp.path().join("sess/.state/store")),
         client: Arc::new(client.clone()),
         sub_call_seq: Arc::new(AtomicUsize::new(0)),
@@ -287,6 +291,7 @@ async fn codemode_interrupts_sync_infinite_loop_on_timeout() {
         workdir: tmp.path().to_path_buf(),
         turn: 1,
         registry: AddonRegistry::default(),
+        mcp: Default::default(),
         store: SessionStore::new(tmp.path().join("sess/.state/store")),
         client: Arc::new(client),
         sub_call_seq: Arc::new(AtomicUsize::new(0)),

@@ -16,9 +16,12 @@ fn minimal_config(skill_dirs: Vec<PathBuf>) -> Config {
         shell_env: Default::default(),
         skill_dirs,
         addon_dirs: Vec::new(),
+        command_dirs: Vec::new(),
         hooks: Default::default(),
         compaction: Default::default(),
         codemode: Default::default(),
+        router: Default::default(),
+        mcp_servers: Default::default(),
         profiles: BTreeMap::new(),
     }
 }

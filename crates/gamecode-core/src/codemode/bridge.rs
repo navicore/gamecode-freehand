@@ -12,6 +12,7 @@ use crate::bash;
 use crate::codemode::store::SessionStore;
 use crate::config::Config;
 use crate::hooks;
+use crate::mcp::McpRegistry;
 use crate::provider::ChatClient;
 
 pub const BOOTSTRAP_JS: &str = r#"
@@ -68,6 +69,7 @@ pub struct CodemodeHost {
     pub workdir: PathBuf,
     pub turn: u32,
     pub registry: AddonRegistry,
+    pub mcp: McpRegistry,
     pub store: SessionStore,
     pub client: Arc<dyn ChatClient>,
     pub sub_call_seq: Arc<AtomicUsize>,
@@ -105,12 +107,36 @@ impl CodemodeHost {
                     }
                 }
             }
-            return Ok(json!({ "built_in": builtins, "addons": addon_list }));
+            let mut mcp_list = Vec::new();
+            for name in self.mcp.names() {
+                if let Some(tools) = self.mcp.cached_tool_names(&name).await {
+                    mcp_list.push(json!({ "namespace": name, "kind": "mcp", "tools": tools }));
+                } else {
+                    mcp_list.push(json!({
+                        "namespace": name,
+                        "kind": "mcp",
+                        "hint": format!("call api({name:?}) to load tool schemas"),
+                    }));
+                }
+            }
+            return Ok(json!({
+                "built_in": builtins,
+                "addons": addon_list,
+                "mcp": mcp_list,
+            }));
         }
 
         if let Some(name) = query.as_str() {
             if let Some(b) = builtins.iter().find(|b| b["name"] == name) {
                 return Ok(b.clone());
+            }
+            if self.mcp.has_server(name) {
+                let tools = self.mcp.list_tools(name, cancel).await?;
+                return Ok(json!({
+                    "namespace": name,
+                    "kind": "mcp",
+                    "tools": tools,
+                }));
             }
             let desc = self.registry.describe(name, cancel).await?;
             return serde_json::to_value(desc).map_err(|e| e.to_string());
@@ -125,12 +151,26 @@ impl CodemodeHost {
                 .into_iter()
                 .filter(|b| b.to_string().to_ascii_lowercase().contains(&needle))
                 .collect();
-            for (_, res) in self.registry.describe_all(cancel).await {
+            for (_, res) in self.registry.describe_all(cancel.clone()).await {
                 if let Ok(desc) = res
                     && let Ok(val) = serde_json::to_value(&desc)
                     && val.to_string().to_ascii_lowercase().contains(&needle)
                 {
                     matches.push(val);
+                }
+            }
+            for name in self.mcp.names() {
+                if let Ok(tools) = self.mcp.list_tools(&name, cancel.clone()).await {
+                    for tool in tools {
+                        let entry = json!({
+                            "namespace": name,
+                            "kind": "mcp",
+                            "tool": tool,
+                        });
+                        if entry.to_string().to_ascii_lowercase().contains(&needle) {
+                            matches.push(entry);
+                        }
+                    }
                 }
             }
             return Ok(Value::Array(matches));
@@ -151,6 +191,17 @@ impl CodemodeHost {
             ("bash", "") => self.call_bash(args, cancel).await,
             ("ask", "") => self.call_ask(args, cancel).await,
             _ => {
+                if self.mcp.has_server(target) {
+                    if method.is_empty() {
+                        return Err(format!(
+                            "MCP server '{target}' is a namespace; call tools.{target}.<tool>(args)"
+                        ));
+                    }
+                    return self
+                        .mcp
+                        .call_tool(target, method, args, Some(timeout), cancel)
+                        .await;
+                }
                 let method_opt = (!method.is_empty()).then_some(method);
                 self.registry
                     .call(target, method_opt, args, &self.workdir, timeout, cancel)

@@ -62,10 +62,6 @@ impl InputEditor {
         self.text.is_empty()
     }
 
-    pub fn mode_status(&self) -> &str {
-        self.vim.status()
-    }
-
     pub fn is_normal_mode(&self) -> bool {
         self.vim.status() == "NORMAL"
     }

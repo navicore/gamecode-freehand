@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Stdout};
 use std::path::Path;
@@ -136,6 +137,7 @@ impl WheelAccelerator {
 #[derive(Debug, Default)]
 pub struct TranscriptPane {
     raw_lines: Vec<Line<'static>>,
+    tool_panels: HashMap<String, usize>,
     cached_width: usize,
     wrapped: Vec<Line<'static>>,
     plain: Vec<String>,
@@ -146,6 +148,12 @@ pub struct TranscriptPane {
     pub search_prompt: Option<SearchDir>,
     pub search_buf: String,
 }
+
+pub const USER_MESSAGE_BG: Color = Color::Rgb(0x21, 0x3b, 0x49);
+pub const TOOL_PENDING_BG: Color = Color::Rgb(0x34, 0x38, 0x3a);
+pub const TOOL_SUCCESS_BG: Color = Color::Rgb(0x25, 0x41, 0x31);
+pub const TOOL_ERROR_BG: Color = Color::Rgb(0x5b, 0x28, 0x2a);
+pub const CUSTOM_MESSAGE_BG: Color = Color::Rgb(0x3a, 0x30, 0x55);
 
 impl TranscriptPane {
     pub fn push(&mut self, line: Line<'static>) {
@@ -163,6 +171,32 @@ impl TranscriptPane {
             }
         }
         self.raw_lines.push(line);
+    }
+
+    /// Push a Pi-style full-width panel row. Padding to the viewport happens
+    /// during wrapping so the background covers the entire transcript width.
+    pub fn push_panel(&mut self, mut line: Line<'static>, background: Color) {
+        line.style = line.style.bg(background);
+        self.push(line);
+    }
+
+    /// Start a tool row and remember it so completion changes its background
+    /// in place instead of appending a second status row.
+    pub fn push_tool_panel(&mut self, call_id: &str, line: Line<'static>, background: Color) {
+        let index = self.raw_lines.len();
+        self.push_panel(line, background);
+        self.tool_panels.insert(call_id.to_string(), index);
+    }
+
+    pub fn finish_tool_panel(&mut self, call_id: &str, background: Color, suffix: Span<'static>) {
+        let Some(index) = self.tool_panels.remove(call_id) else {
+            return;
+        };
+        let line = &mut self.raw_lines[index];
+        line.style = line.style.bg(background);
+        line.spans.push(suffix);
+        // Force panel padding and wrapping to be rebuilt on the next draw.
+        self.cached_width = 0;
     }
 
     pub fn ensure_wrapped(&mut self, width: usize) {
@@ -371,6 +405,23 @@ pub fn open_in_pager(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_completion_restiles_existing_panel_without_status_noise() {
+        let mut pane = TranscriptPane::default();
+        pane.push_tool_panel("call-1", Line::from(" $ printf hello"), TOOL_PENDING_BG);
+        pane.ensure_wrapped(40);
+        let rows = pane.raw_lines.len();
+
+        pane.finish_tool_panel(
+            "call-1",
+            TOOL_SUCCESS_BG,
+            Span::styled(" · 0.1s", Style::default().fg(Color::DarkGray)),
+        );
+        assert_eq!(pane.raw_lines.len(), rows);
+        assert_eq!(pane.raw_lines[0].style.bg, Some(TOOL_SUCCESS_BG));
+        assert!(!pane.dump_plain().contains("[bash] ok"));
+    }
 
     #[test]
     fn transcript_pane_auto_follows_detaches_on_scroll_and_searches() {

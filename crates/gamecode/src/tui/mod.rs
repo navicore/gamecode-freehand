@@ -8,6 +8,7 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crossterm::cursor::SetCursorStyle;
 use crossterm::event::{
     self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind,
     KeyModifiers, KeyboardEnhancementFlags, MouseEventKind, PopKeyboardEnhancementFlags,
@@ -32,7 +33,8 @@ use tokio_util::sync::CancellationToken;
 use crate::tui::input::{EditorOutcome, InputEditor, scan_project_files};
 use crate::tui::render::{FrameView, MarkdownStreamer, render_screen};
 use crate::tui::scrollback::{
-    SearchDir, TranscriptPane, disable_wheel_capture, enable_wheel_capture,
+    CUSTOM_MESSAGE_BG, SearchDir, TOOL_ERROR_BG, TOOL_PENDING_BG, TOOL_SUCCESS_BG, TranscriptPane,
+    USER_MESSAGE_BG, disable_wheel_capture, enable_wheel_capture,
 };
 use crate::tui::slash::{SlashAction, SlashContext};
 
@@ -54,7 +56,12 @@ impl TerminalGuard {
     fn enter() -> io::Result<Self> {
         enable_raw_mode()?;
         let mut stdout = io::stdout();
-        execute!(stdout, EnterAlternateScreen, EnableBracketedPaste)?;
+        execute!(
+            stdout,
+            EnterAlternateScreen,
+            EnableBracketedPaste,
+            SetCursorStyle::BlinkingBar
+        )?;
         // Only button/wheel reporting + SGR coordinates. Crossterm's broad
         // EnableMouseCapture also enables drag and all-motion reporting
         // (1002/1003), which needlessly floods tmux during pointer movement.
@@ -92,7 +99,12 @@ impl Drop for TerminalGuard {
             let _ = stdout.flush();
         }
         let _ = disable_wheel_capture(&mut stdout);
-        let _ = execute!(stdout, DisableBracketedPaste, LeaveAlternateScreen);
+        let _ = execute!(
+            stdout,
+            DisableBracketedPaste,
+            LeaveAlternateScreen,
+            SetCursorStyle::DefaultUserShape
+        );
         let _ = disable_raw_mode();
     }
 }
@@ -193,16 +205,6 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
     let mut last_view_h = 20usize;
 
     if let Some(ref a) = agent_slot {
-        state.pane.push(Line::from(Span::styled(
-            format!(
-                "[gc] session {} · {} ({}) · {}",
-                a.session_id(),
-                a.meta().profile,
-                a.meta().model,
-                opts.workdir.display()
-            ),
-            Style::default().fg(Color::Cyan),
-        )));
         for msg in a.transcript_items() {
             if let Some(text) = msg.content.as_ref().and_then(|v| v.as_str())
                 && !text.starts_with("[harness]")
@@ -218,11 +220,6 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
                 }
             }
         }
-    } else {
-        state.pane.push(Line::from(Span::styled(
-            format!("[gc] auto-router enabled · {}", opts.workdir.display()),
-            Style::default().fg(Color::Cyan),
-        )));
     }
 
     loop {
@@ -249,22 +246,22 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
                 Ok(outcome) if outcome.reason == StopReason::Cancelled => {
                     state.activity = "interrupted".to_string();
                     state.pane.push(Line::from(Span::styled(
-                        "[gc] interrupted",
-                        Style::default().fg(Color::Yellow),
+                        "Operation aborted",
+                        Style::default().fg(Color::Rgb(0xea, 0x7f, 0x81)),
                     )));
                 }
                 Ok(outcome) => {
                     state.activity = format!("{:?}", outcome.reason);
                     state.pane.push(Line::from(Span::styled(
-                        format!("[gc] stopped ({:?}): {}", outcome.reason, outcome.reply),
-                        Style::default().fg(Color::Red),
+                        format!("Error: {}", outcome.reply),
+                        Style::default().fg(Color::Rgb(0xea, 0x7f, 0x81)),
                     )));
                 }
                 Err(err) => {
                     state.activity = "error".to_string();
                     state.pane.push(Line::from(Span::styled(
-                        format!("[gc] error: {err}"),
-                        Style::default().fg(Color::Red),
+                        format!("Error: {err}"),
+                        Style::default().fg(Color::Rgb(0xea, 0x7f, 0x81)),
                     )));
                 }
             }
@@ -299,15 +296,6 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
                     a.session_root(),
                     &opts.workdir,
                 ));
-                state.pane.push(Line::from(Span::styled(
-                    format!(
-                        "[gc] routed to {} ({}) · session {}",
-                        state.profile,
-                        state.model,
-                        a.session_id()
-                    ),
-                    Style::default().fg(Color::Cyan),
-                )));
                 agent_slot = Some(a);
             }
 
@@ -351,6 +339,14 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
         terminal.draw(|f| {
             last_view_h = render_screen(f, &mut state.pane, &view);
         })?;
+        // Pi's modal cue is primarily the cursor itself: a vertical bar in
+        // insert/search input and a blinking block in Vim normal mode.
+        let cursor_style = if state.pane.search_prompt.is_some() || editor.is_insert_mode() {
+            SetCursorStyle::BlinkingBar
+        } else {
+            SetCursorStyle::BlinkingBlock
+        };
+        execute!(terminal.backend_mut(), cursor_style)?;
 
         if !event::poll(Duration::from_millis(30))? {
             continue;
@@ -571,53 +567,70 @@ fn handle_agent_event(ev: AgentEvent, state: &mut HudState) {
             }
         }
         AgentEvent::ToolStart {
+            call_id,
             tool,
             description,
+            command,
             output_path,
-            ..
         } => {
             if let Some(tail) = state.md.flush() {
                 state.pane.push(tail);
             }
             state.last_output_path = Some(output_path);
             state.activity = format!("running [{tool}] {description}");
-            state.pane.push(Line::from(Span::styled(
-                format!("  > [{tool}] {description}"),
-                Style::default().fg(Color::Yellow),
-            )));
+            let title_style = Style::default()
+                .fg(Color::Rgb(0xde, 0xe0, 0xe1))
+                .add_modifier(Modifier::BOLD);
+            let line = if tool == "bash" {
+                Line::from(Span::styled(format!(" $ {command}"), title_style))
+            } else {
+                Line::from(vec![
+                    Span::styled(format!(" {tool}"), title_style),
+                    Span::styled(
+                        format!("  {description}"),
+                        Style::default().fg(Color::Rgb(0x9d, 0xa5, 0xa9)),
+                    ),
+                ])
+            };
+            state.pane.push_tool_panel(&call_id, line, TOOL_PENDING_BG);
         }
         AgentEvent::ToolEnd {
-            tool,
+            call_id,
             exit_code,
             timed_out,
             duration_s,
             ..
         } => {
-            let (msg, color) = if timed_out {
+            let (suffix, color, background) = if timed_out {
                 (
-                    format!("    [{tool}] timed out ({duration_s:.1}s)"),
-                    Color::Red,
+                    " · timed out".to_string(),
+                    Color::Rgb(0xea, 0x7f, 0x81),
+                    TOOL_ERROR_BG,
                 )
             } else if exit_code == 0 {
                 (
-                    format!("    [{tool}] ok ({duration_s:.1}s)"),
-                    Color::DarkGray,
+                    format!(" · {duration_s:.1}s"),
+                    Color::Rgb(0x7e, 0x88, 0x8e),
+                    TOOL_SUCCESS_BG,
                 )
             } else {
                 (
-                    format!("    [{tool}] exit {exit_code} ({duration_s:.1}s)"),
-                    Color::Red,
+                    format!(" · exit {exit_code} · {duration_s:.1}s"),
+                    Color::Rgb(0xea, 0x7f, 0x81),
+                    TOOL_ERROR_BG,
                 )
             };
-            state
-                .pane
-                .push(Line::from(Span::styled(msg, Style::default().fg(color))));
+            state.pane.finish_tool_panel(
+                &call_id,
+                background,
+                Span::styled(suffix, Style::default().fg(color)),
+            );
             state.activity = "thinking…".to_string();
         }
         AgentEvent::HookBlocked { reason, .. } => {
             state.pane.push(Line::from(Span::styled(
-                format!("  ! blocked by pre_bash hook: {reason}"),
-                Style::default().fg(Color::Red),
+                format!("Error: bash blocked by hook: {reason}"),
+                Style::default().fg(Color::Rgb(0xea, 0x7f, 0x81)),
             )));
         }
         AgentEvent::Compacted {
@@ -626,10 +639,13 @@ fn handle_agent_event(ev: AgentEvent, state: &mut HudState) {
             forced,
         } => {
             let kind = if forced { "overflow" } else { "proactive" };
-            state.pane.push(Line::from(Span::styled(
-                format!("  ◆ compacted ({kind}): {messages_before} -> {messages_after} items"),
-                Style::default().fg(Color::Magenta),
-            )));
+            state.pane.push_panel(
+                Line::from(Span::styled(
+                    format!(" [compaction] {kind}: {messages_before} -> {messages_after} items"),
+                    Style::default().fg(Color::Rgb(0x9d, 0xa5, 0xa9)),
+                )),
+                CUSTOM_MESSAGE_BG,
+            );
         }
         AgentEvent::TranscriptEdited {
             when,
@@ -637,27 +653,27 @@ fn handle_agent_event(ev: AgentEvent, state: &mut HudState) {
             after,
         } => {
             state.pane.push(Line::from(Span::styled(
-                format!("  ◆ transcript edited ({when}): {before} -> {after} items"),
-                Style::default().fg(Color::Magenta),
+                format!("Transcript edited {when}: {before} -> {after} items"),
+                Style::default().fg(Color::Rgb(0x7e, 0x88, 0x8e)),
             )));
         }
         AgentEvent::TranscriptReverted { reason } => {
             state.pane.push(Line::from(Span::styled(
-                format!("  ! transcript reverted ({reason})"),
-                Style::default().fg(Color::Yellow),
+                format!(
+                    "Warning: transcript edit rejected; restored last accepted version ({reason})"
+                ),
+                Style::default().fg(Color::Rgb(0xcd, 0x9a, 0x22)),
             )));
         }
         AgentEvent::Retry {
             attempt,
             max_retries,
             wait_s,
-            reason,
+            ..
         } => {
+            // Like Pi's retry status indicator, transient retries stay in the
+            // activity area instead of adding repeated transcript rows.
             state.activity = format!("retrying {attempt}/{max_retries} in {wait_s:.1}s…");
-            state.pane.push(Line::from(Span::styled(
-                format!("  ↻ retry {attempt}/{max_retries} ({reason})"),
-                Style::default().fg(Color::Yellow),
-            )));
         }
         AgentEvent::Meter(snap) => {
             state.context_tokens = snap.last_context_tokens;
@@ -671,16 +687,17 @@ fn handle_agent_event(ev: AgentEvent, state: &mut HudState) {
 
 fn push_user_prompt(pane: &mut TranscriptPane, text: &str) {
     pane.push(Line::from(""));
-    for (idx, line) in text.lines().enumerate() {
-        let prefix = if idx == 0 { "you> " } else { "     " };
-        pane.push(Line::from(vec![
-            Span::styled(
-                prefix,
-                Style::default()
-                    .fg(Color::Green)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(line.to_string()),
-        ]));
+    // Pi uses a quiet, full-width message panel rather than a chat-style
+    // speaker prefix. Empty panel rows provide vertical Markdown padding.
+    pane.push_panel(Line::from(" "), USER_MESSAGE_BG);
+    for line in text.split('\n') {
+        pane.push_panel(
+            Line::from(Span::styled(
+                format!(" {line}"),
+                Style::default().fg(Color::Rgb(0xde, 0xe0, 0xe1)),
+            )),
+            USER_MESSAGE_BG,
+        );
     }
+    pane.push_panel(Line::from(" "), USER_MESSAGE_BG);
 }

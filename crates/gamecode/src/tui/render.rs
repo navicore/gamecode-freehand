@@ -76,23 +76,12 @@ pub fn render_screen(
     // 1. Activity / scroll-offset divider row
     frame.render_widget(Paragraph::new(build_activity_line(pane, view)), chunks[1]);
 
-    // 2. Pinned `vim-line` multi-line input box
-    let mode = view.editor.mode_status();
-    let mode_color = match mode {
-        "NORMAL" => Color::Yellow,
-        "INSERT" => Color::Green,
-        _ => Color::Magenta,
-    };
+    // 2. Pinned `vim-line` multi-line input box. The hardware cursor shape
+    // carries the mode cue; no redundant mode text is needed on the border.
     let mut input_block = Block::default()
         .borders(Borders::TOP | Borders::BOTTOM)
-        .border_style(Style::default().fg(Color::DarkGray))
-        .title_bottom(
-            Line::from(Span::styled(
-                format!(" {mode} "),
-                Style::default().fg(mode_color).add_modifier(Modifier::BOLD),
-            ))
-            .right_aligned(),
-        );
+        // Pi's current `system` thinkingMax color: burnt orange/red.
+        .border_style(Style::default().fg(Color::Rgb(0xe0, 0x82, 0x7d)));
     if view.busy {
         input_block = input_block.title(Span::styled(
             " Queue follow-up (Esc interrupts) ",
@@ -257,6 +246,8 @@ fn build_search_bar(pane: &TranscriptPane) -> Line<'static> {
 }
 
 fn build_footer(view: &FrameView<'_>) -> Line<'static> {
+    // Match the input placeholder's shadow exactly.
+    let shadow = Style::default().fg(Color::DarkGray);
     let pct = view
         .context_window
         .filter(|&w| w > 0)
@@ -270,18 +261,10 @@ fn build_footer(view: &FrameView<'_>) -> Line<'static> {
         String::new()
     };
     Line::from(vec![
-        Span::styled(
-            format!(" {} ({})", view.profile, view.model),
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Span::styled(format!(" {} ({})", view.profile, view.model), shadow),
         Span::raw("  "),
-        Span::styled(bar, Style::default().fg(Color::Green)),
-        Span::styled(
-            format!(" {:>3.0}%{cost}", pct),
-            Style::default().fg(Color::Gray),
-        ),
+        Span::styled(bar, shadow),
+        Span::styled(format!(" {:>3.0}%{cost}", pct), shadow),
     ])
 }
 
@@ -381,29 +364,83 @@ impl MarkdownStreamer {
 pub fn wrap_line(line: &Line<'static>, width: usize) -> Vec<Line<'static>> {
     let w = width.max(1);
     let plain: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-    if plain.chars().count() <= w {
-        return vec![line.clone()];
-    }
-    let style = line.spans.first().map(|s| s.style).unwrap_or_default();
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut count = 0;
-    for ch in plain.chars() {
-        cur.push(ch);
-        count += 1;
-        if count >= w {
-            out.push(Line::from(Span::styled(std::mem::take(&mut cur), style)));
-            count = 0;
+    let panel_bg = line.style.bg;
+    let mut out = if plain.chars().count() <= w {
+        vec![line.clone()]
+    } else {
+        let style = line
+            .style
+            .patch(line.spans.first().map(|s| s.style).unwrap_or_default());
+        let mut wrapped = Vec::new();
+        let mut cur = String::new();
+        let mut count = 0;
+        for ch in plain.chars() {
+            cur.push(ch);
+            count += 1;
+            if count >= w {
+                wrapped.push(
+                    Line::from(Span::styled(std::mem::take(&mut cur), style)).style(line.style),
+                );
+                count = 0;
+            }
         }
-    }
-    if !cur.is_empty() {
-        out.push(Line::from(Span::styled(cur, style)));
+        if !cur.is_empty() {
+            wrapped.push(Line::from(Span::styled(cur, style)).style(line.style));
+        }
+        wrapped
+    };
+
+    // Pi message/tool panels paint the whole row, including unused cells at
+    // the right edge. Ratatui otherwise colors only the populated spans.
+    if let Some(bg) = panel_bg {
+        for wrapped in &mut out {
+            let used = wrapped
+                .spans
+                .iter()
+                .map(|s| s.content.chars().count())
+                .sum::<usize>();
+            if used < w {
+                wrapped
+                    .spans
+                    .push(Span::styled(" ".repeat(w - used), Style::default().bg(bg)));
+            }
+        }
     }
     out
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn panel_background_pads_to_full_terminal_width() {
+        use ratatui::buffer::Buffer;
+        use ratatui::layout::Rect;
+        use ratatui::widgets::{Paragraph, Widget};
+
+        let bg = Color::Rgb(0x21, 0x3b, 0x49);
+        let line = Line::from(Span::styled(
+            " user text",
+            Style::default().fg(Color::Rgb(0xde, 0xe0, 0xe1)),
+        ))
+        .style(Style::default().bg(bg));
+        let wrapped = wrap_line(&line, 20);
+        assert_eq!(wrapped.len(), 1);
+        let cells = wrapped[0]
+            .spans
+            .iter()
+            .map(|s| s.content.chars().count())
+            .sum::<usize>();
+        assert_eq!(cells, 20);
+        assert_eq!(wrapped[0].spans.last().unwrap().style.bg, Some(bg));
+
+        let mut buffer = Buffer::empty(Rect::new(0, 0, 20, 1));
+        Paragraph::new(wrapped).render(Rect::new(0, 0, 20, 1), &mut buffer);
+        assert_eq!(buffer.cell((0, 0)).unwrap().style().bg, Some(bg));
+        assert_eq!(buffer.cell((19, 0)).unwrap().style().bg, Some(bg));
+    }
+
     #[test]
     fn trailing_newline_counts_as_another_input_row() {
         // Rendering uses split('\n'), not str::lines(), which drops this row.

@@ -11,9 +11,11 @@ use crate::ask::{self, AskRequest};
 use crate::bash;
 use crate::codemode::store::SessionStore;
 use crate::config::Config;
+use crate::edit;
 use crate::hooks;
 use crate::mcp::McpRegistry;
 use crate::provider::ChatClient;
+use crate::web::{FetchOptions, SearchOptions, WebClient};
 
 pub const BOOTSTRAP_JS: &str = r#"
 const __fmt = (v) => {
@@ -70,6 +72,7 @@ pub struct CodemodeHost {
     pub turn: u32,
     pub registry: AddonRegistry,
     pub mcp: McpRegistry,
+    pub web: WebClient,
     pub store: SessionStore,
     pub client: Arc<dyn ChatClient>,
     pub sub_call_seq: Arc<AtomicUsize>,
@@ -127,7 +130,10 @@ impl CodemodeHost {
         }
 
         if let Some(name) = query.as_str() {
-            if let Some(b) = builtins.iter().find(|b| b["name"] == name) {
+            if let Some(b) = builtins
+                .iter()
+                .find(|b| b["name"] == name || b["namespace"] == name)
+            {
                 return Ok(b.clone());
             }
             if self.mcp.has_server(name) {
@@ -190,6 +196,12 @@ impl CodemodeHost {
         match (target, method) {
             ("bash", "") => self.call_bash(args, cancel).await,
             ("ask", "") => self.call_ask(args, cancel).await,
+            ("edit", "") => self.call_edit(args, cancel).await,
+            ("web", "search") => self.call_web_search(args, cancel).await,
+            ("web", "fetch") => self.call_web_fetch(args, cancel).await,
+            ("web", "") => Err(
+                "web is a namespace; call tools.web.search(args) or tools.web.fetch(args)".into(),
+            ),
             _ => {
                 if self.mcp.has_server(target) {
                     if method.is_empty() {
@@ -266,6 +278,52 @@ impl CodemodeHost {
         serde_json::to_value(resp).map_err(|e| e.to_string())
     }
 
+    async fn call_edit(&self, args: Value, cancel: CancellationToken) -> Result<Value, String> {
+        if cancel.is_cancelled() {
+            return Err("cancelled".into());
+        }
+        let parsed = edit::parse_args(&args.to_string())?;
+        let preview = edit::preview(&self.workdir, &parsed);
+        if let Some(error) = &preview.error {
+            return Err(error.clone());
+        }
+        let diff = edit::execute(preview).map_err(|e| e.to_string())?;
+        Ok(json!({
+            "text": format!("Successfully replaced {} block(s) in {}.", parsed.edits.len(), parsed.path),
+            "diff": diff,
+        }))
+    }
+
+    async fn call_web_search(
+        &self,
+        args: Value,
+        cancel: CancellationToken,
+    ) -> Result<Value, String> {
+        let options: SearchOptions = serde_json::from_value(args)
+            .map_err(|e| format!("web.search: invalid arguments ({e})"))?;
+        let response = self
+            .web
+            .search(options, cancel)
+            .await
+            .map_err(|e| e.to_string())?;
+        serde_json::to_value(response).map_err(|e| e.to_string())
+    }
+
+    async fn call_web_fetch(
+        &self,
+        args: Value,
+        cancel: CancellationToken,
+    ) -> Result<Value, String> {
+        let options: FetchOptions = serde_json::from_value(args)
+            .map_err(|e| format!("web.fetch: invalid arguments ({e})"))?;
+        let response = self
+            .web
+            .fetch(options, cancel)
+            .await
+            .map_err(|e| e.to_string())?;
+        serde_json::to_value(response).map_err(|e| e.to_string())
+    }
+
     async fn fire_hook(&self, event: &str, extra: Value, blocking: bool) -> Option<String> {
         let mut payload = Map::new();
         payload.insert("session".into(), Value::String(self.session_id.clone()));
@@ -309,6 +367,65 @@ fn builtin_specs() -> Vec<Value> {
                 },
                 "required": ["prompt"]
             }
+        }),
+        json!({
+            "name": "edit",
+            "description": "Preview and apply exact-text replacements in a file. oldText must match exactly once.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "oldText": { "type": "string" },
+                    "newText": { "type": "string" },
+                    "edits": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "oldText": { "type": "string" },
+                                "newText": { "type": "string" }
+                            },
+                            "required": ["oldText", "newText"]
+                        }
+                    }
+                },
+                "required": ["path"]
+            }
+        }),
+        json!({
+            "namespace": "web",
+            "kind": "builtin",
+            "description": "Web search (Serper with DDG fallback) and readable URL fetch",
+            "tools": [
+                {
+                    "name": "search",
+                    "description": "Search the web. Uses SERPER_API_KEY when available, with DDG fallback for auto.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "query": { "type": "string" },
+                            "max_results": { "type": "integer", "default": 8, "maximum": 20 },
+                            "source": { "type": "string", "enum": ["auto", "google", "ddg"], "default": "auto" },
+                            "site": { "type": "string" },
+                            "freshness": { "type": "string", "enum": ["day", "week", "month", "year"] }
+                        },
+                        "required": ["query"]
+                    }
+                },
+                {
+                    "name": "fetch",
+                    "description": "Fetch a URL as readable plain text. Auto proxies bot challenges once via r.jina.ai.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "url": { "type": "string" },
+                            "max_chars": { "type": "integer", "default": 12000 },
+                            "proxy": { "type": "string", "enum": ["auto", "never", "always"], "default": "auto" }
+                        },
+                        "required": ["url"]
+                    }
+                }
+            ]
         }),
     ]
 }

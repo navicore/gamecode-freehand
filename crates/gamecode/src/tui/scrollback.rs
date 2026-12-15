@@ -137,7 +137,7 @@ impl WheelAccelerator {
 #[derive(Debug, Default)]
 pub struct TranscriptPane {
     raw_lines: Vec<Line<'static>>,
-    tool_panels: HashMap<String, usize>,
+    tool_panels: HashMap<String, (usize, usize)>,
     cached_width: usize,
     wrapped: Vec<Line<'static>>,
     plain: Vec<String>,
@@ -185,17 +185,44 @@ impl TranscriptPane {
     pub fn push_tool_panel(&mut self, call_id: &str, line: Line<'static>, background: Color) {
         let index = self.raw_lines.len();
         self.push_panel(line, background);
-        self.tool_panels.insert(call_id.to_string(), index);
+        self.tool_panels
+            .insert(call_id.to_string(), (index, index + 1));
     }
 
     pub fn finish_tool_panel(&mut self, call_id: &str, background: Color, suffix: Span<'static>) {
-        let Some(index) = self.tool_panels.remove(call_id) else {
+        let Some((start, end)) = self.tool_panels.remove(call_id) else {
             return;
         };
-        let line = &mut self.raw_lines[index];
+        let mut line = self.raw_lines[start].clone();
         line.style = line.style.bg(background);
         line.spans.push(suffix);
+        self.raw_lines.splice(start..end, [line]);
+        self.tool_panels
+            .insert(call_id.to_string(), (start, start + 1));
         // Force panel padding and wrapping to be rebuilt on the next draw.
+        self.cached_width = 0;
+    }
+
+    pub fn replace_tool_panel(
+        &mut self,
+        call_id: &str,
+        background: Color,
+        lines: Vec<Line<'static>>,
+    ) {
+        let Some((start, end)) = self.tool_panels.remove(call_id) else {
+            for line in lines {
+                self.push_panel(line, background);
+            }
+            return;
+        };
+        let new_len = lines.len();
+        let styled = lines.into_iter().map(|mut line| {
+            line.style = line.style.bg(background);
+            line
+        });
+        self.raw_lines.splice(start..end, styled);
+        self.tool_panels
+            .insert(call_id.to_string(), (start, start + new_len));
         self.cached_width = 0;
     }
 

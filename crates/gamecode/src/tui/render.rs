@@ -1,10 +1,11 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Position};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span, Text};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use crate::tui::input::{ActivePicker, InputEditor, PickerKind};
+use crate::tui::input_wrap::wrap_editor;
 use crate::tui::scrollback::{SearchDir, TranscriptPane};
 
 const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -44,8 +45,8 @@ pub fn render_screen(
     };
     // `str::lines()` drops a trailing empty row, so "draft\n" would keep the
     // editor one row high even though the cursor is already on line two.
-    let input_lines = view.editor.text().split('\n').count().max(1);
-    let input_box_h = (input_lines.clamp(1, 5) as u16) + 2; // +2 for top/bottom borders
+    let wrapped = wrap_editor(view.editor, frame.area().width as usize);
+    let input_box_h = (wrapped.lines.len().clamp(1, 5) as u16) + 2; // +2 for top/bottom borders
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -89,7 +90,7 @@ pub fn render_screen(
         ));
     }
     let inner = input_block.inner(chunks[2]);
-    let (cur_row, cur_col) = view.editor.cursor_row_col();
+    let (cur_row, cur_col) = (wrapped.cursor_row, wrapped.cursor_col);
     let visible_rows = inner.height.max(1) as usize;
     let scroll_y = cur_row.saturating_sub(visible_rows.saturating_sub(1)) as u16;
     let prompt_widget = if view.editor.is_empty() {
@@ -98,7 +99,7 @@ pub fn render_screen(
             Style::default().fg(Color::DarkGray),
         )))
     } else {
-        Paragraph::new(render_editor_text(view.editor))
+        Paragraph::new(wrapped.lines)
     };
     frame.render_widget(
         prompt_widget.block(input_block).scroll((scroll_y, 0)),
@@ -173,17 +174,17 @@ fn build_activity_line<'a>(pane: &TranscriptPane, view: &FrameView<'a>) -> Line<
     if view.busy {
         let spin = SPINNER[view.tick % SPINNER.len()];
         spans.push(Span::styled(
-            format!(" {spin} "),
-            Style::default().fg(Color::Cyan),
+            format!("{spin} "),
+            Style::default().fg(Color::DarkGray),
         ));
         spans.push(Span::styled(
             view.activity,
-            Style::default().fg(Color::Yellow),
+            Style::default().fg(Color::DarkGray),
         ));
         if view.queued_count > 0 {
             spans.push(Span::styled(
                 format!("  [queued: {}]", view.queued_count),
-                Style::default().fg(Color::Magenta),
+                Style::default().fg(Color::DarkGray),
             ));
         }
     } else if !view.activity.is_empty() {
@@ -204,12 +205,14 @@ fn build_activity_line<'a>(pane: &TranscriptPane, view: &FrameView<'a>) -> Line<
                 "   [↑ {} lines below · End/scroll to follow]",
                 pane.scroll_from_bottom()
             ),
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(Color::DarkGray),
         ));
     }
-    Line::from(spans)
+    if view.busy {
+        Line::from(spans).right_aligned()
+    } else {
+        Line::from(spans)
+    }
 }
 
 fn build_search_bar(pane: &TranscriptPane) -> Line<'static> {
@@ -266,38 +269,6 @@ fn build_footer(view: &FrameView<'_>) -> Line<'static> {
         Span::styled(bar, shadow),
         Span::styled(format!(" {:>3.0}%{cost}", pct), shadow),
     ])
-}
-
-fn render_editor_text(editor: &InputEditor) -> Text<'static> {
-    let text = editor.text();
-    let Some(sel) = editor.selection() else {
-        return Text::from(text.to_string());
-    };
-    let sel_style = Style::default().bg(Color::Blue).fg(Color::White);
-    let mut lines = Vec::new();
-    let mut offset = 0usize;
-    for raw_line in text.split('\n') {
-        let line_end = offset + raw_line.len();
-        if sel.end <= offset || sel.start >= line_end {
-            lines.push(Line::from(raw_line.to_string()));
-        } else {
-            let s = sel.start.saturating_sub(offset).min(raw_line.len());
-            let e = sel.end.saturating_sub(offset).min(raw_line.len());
-            let mut spans = Vec::new();
-            if s > 0 {
-                spans.push(Span::raw(raw_line[..s].to_string()));
-            }
-            if e > s {
-                spans.push(Span::styled(raw_line[s..e].to_string(), sel_style));
-            }
-            if e < raw_line.len() {
-                spans.push(Span::raw(raw_line[e..].to_string()));
-            }
-            lines.push(Line::from(spans));
-        }
-        offset = line_end + 1;
-    }
-    Text::from(lines)
 }
 
 #[derive(Default)]
@@ -439,6 +410,36 @@ mod tests {
         Paragraph::new(wrapped).render(Rect::new(0, 0, 20, 1), &mut buffer);
         assert_eq!(buffer.cell((0, 0)).unwrap().style().bg, Some(bg));
         assert_eq!(buffer.cell((19, 0)).unwrap().style().bg, Some(bg));
+    }
+
+    #[test]
+    fn busy_activity_is_right_aligned_and_shadowed() {
+        use ratatui::layout::Alignment;
+
+        let editor = InputEditor::default();
+        let pane = TranscriptPane::default();
+        let view = FrameView {
+            profile: "kimi",
+            model: "k3.1-pro",
+            busy: true,
+            tick: 0,
+            activity: "turn 1 · thinking…",
+            streaming_tail: "",
+            queued_count: 0,
+            context_tokens: 0,
+            context_window: None,
+            cost_usd: 0.0,
+            cost_known: true,
+            editor: &editor,
+            picker: None,
+        };
+        let line = build_activity_line(&pane, &view);
+        assert_eq!(line.alignment, Some(Alignment::Right));
+        assert!(
+            line.spans
+                .iter()
+                .all(|span| span.style.fg == Some(Color::DarkGray))
+        );
     }
 
     #[test]

@@ -21,6 +21,7 @@ use crate::provider::ChatClient;
 use crate::session::{self, SessionDir};
 use crate::transcript::{Message, Transcript};
 use crate::trust::TrustStore;
+use crate::web::WebClient;
 
 pub struct StartOpts {
     pub paths: Paths,
@@ -45,6 +46,7 @@ pub struct Agent<C: ChatClient + 'static> {
     pub(super) transcript: Transcript,
     pub(super) addons: AddonRegistry,
     pub(super) mcp: McpRegistry,
+    pub(super) web: WebClient,
     pub(super) client: Arc<C>,
     pub(super) events: mpsc::UnboundedSender<AgentEvent>,
     pub(super) run_started: Instant,
@@ -67,6 +69,7 @@ impl<C: ChatClient + 'static> Agent<C> {
         let prompt_template = format!("{DEFAULT_PROMPT}\n{ctx_block}");
         let addons = AddonRegistry::discover(&opts.paths, &opts.config);
         let mcp = McpRegistry::new(opts.config.mcp_servers.clone());
+        let web = WebClient::new().map_err(|e| CoreError::Config(e.to_string()))?;
         let session = SessionDir::create(
             &opts.paths.sessions_dir,
             &opts.paths.traces_dir,
@@ -86,6 +89,7 @@ impl<C: ChatClient + 'static> Agent<C> {
             transcript,
             addons,
             mcp,
+            web,
             client: Arc::new(client),
             events,
             run_started: Instant::now(),
@@ -122,6 +126,7 @@ impl<C: ChatClient + 'static> Agent<C> {
         let system_prompt = session.read_prompt()?;
         let addons = AddonRegistry::discover(&opts.paths, &opts.config);
         let mcp = McpRegistry::new(opts.config.mcp_servers.clone());
+        let web = WebClient::new().map_err(|e| CoreError::Config(e.to_string()))?;
         let transcript = Transcript::load_existing(
             session.transcript_path(),
             session.last_good_path(),
@@ -137,6 +142,7 @@ impl<C: ChatClient + 'static> Agent<C> {
             transcript,
             addons,
             mcp,
+            web,
             client: Arc::new(client),
             events,
             run_started: Instant::now(),

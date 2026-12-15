@@ -1,4 +1,6 @@
+pub mod edit_render;
 pub mod input;
+pub mod input_wrap;
 pub mod render;
 pub mod scrollback;
 pub mod slash;
@@ -123,6 +125,7 @@ struct HudState {
 }
 
 type TurnReturn = (Agent<OpenAIChatClient>, Result<TurnOutcome, CoreError>);
+type RoutingReturn = Result<Agent<OpenAIChatClient>, CoreError>;
 
 pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
     let client = OpenAIChatClient::new(opts.config.stall_timeout_s)?;
@@ -173,6 +176,8 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
     let mut editor = InputEditor::default();
     let mut queued: VecDeque<String> = VecDeque::new();
     let mut active_turn: Option<(oneshot::Receiver<TurnReturn>, CancellationToken)> = None;
+    let mut routing_task: Option<oneshot::Receiver<RoutingReturn>> = None;
+    let mut routing_prompt: Option<String> = None;
 
     let mut state = HudState {
         profile: agent_slot
@@ -229,6 +234,44 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
             handle_agent_event(ev, &mut state);
         }
 
+        // Router completion starts the real model turn without ever blocking
+        // input or hiding the first prompt behind the routing delay.
+        if let Some(ref mut rx) = routing_task
+            && let Ok(result) = rx.try_recv()
+        {
+            routing_task = None;
+            match result {
+                Ok(agent) => {
+                    state.profile = agent.meta().profile.clone();
+                    state.model = agent.meta().model.clone();
+                    state.context_window = agent.context_window();
+                    snapshots = Some(Snapshots::new(
+                        &opts.paths.snapshots_dir,
+                        agent.session_root(),
+                        &opts.workdir,
+                    ));
+                    agent_slot = Some(agent);
+                    if let Some(prompt) = routing_prompt.take() {
+                        let (done_rx, cancel) = spawn_model_turn(
+                            agent_slot.take().expect("routed agent"),
+                            prompt,
+                            snapshots.as_ref(),
+                        );
+                        active_turn = Some((done_rx, cancel));
+                        state.activity = "thinking…".to_string();
+                    }
+                }
+                Err(err) => {
+                    routing_prompt = None;
+                    state.activity = "error".to_string();
+                    state.pane.push(Line::from(Span::styled(
+                        format!("Error: routing failed: {err}"),
+                        Style::default().fg(Color::Rgb(0xea, 0x7f, 0x81)),
+                    )));
+                }
+            }
+        }
+
         if let Some((ref mut rx, _)) = active_turn
             && let Ok((returned_agent, res)) = rx.try_recv()
         {
@@ -268,53 +311,50 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
         }
 
         if active_turn.is_none()
+            && routing_task.is_none()
             && let Some(next_prompt) = queued.pop_front()
         {
-            if agent_slot.is_none() {
-                let picked = router::select_profile(
-                    &opts.config,
-                    &client,
-                    &next_prompt,
-                    CancellationToken::new(),
-                )
-                .await;
-                let a = Agent::start(
-                    StartOpts {
-                        paths: opts.paths.clone(),
-                        config: opts.config.clone(),
-                        profile_name: Some(picked),
-                        workdir: opts.workdir.clone(),
-                    },
-                    client.clone(),
-                    ev_tx.clone(),
-                )?;
-                state.profile = a.meta().profile.clone();
-                state.model = a.meta().model.clone();
-                state.context_window = a.context_window();
-                snapshots = Some(Snapshots::new(
-                    &opts.paths.snapshots_dir,
-                    a.session_root(),
-                    &opts.workdir,
-                ));
-                agent_slot = Some(a);
-            }
+            // Show the user's input immediately, even before a profile is chosen.
+            push_user_prompt(&mut state.pane, &next_prompt);
+            state.pane.scroll_to_bottom();
 
-            if let Some(ref snaps) = snapshots {
-                let _ = snaps.checkpoint(&format!(
-                    "before turn {}",
-                    next_prompt.chars().take(40).collect::<String>()
-                ));
-            }
-            if let Some(mut agent) = agent_slot.take() {
-                push_user_prompt(&mut state.pane, &next_prompt);
-                state.pane.scroll_to_bottom();
-                let cancel = CancellationToken::new();
-                let turn_cancel = cancel.clone();
+            if agent_slot.is_none() {
                 let (done_tx, done_rx) = oneshot::channel();
+                let config = opts.config.clone();
+                let paths = opts.paths.clone();
+                let workdir = opts.workdir.clone();
+                let route_client = client.clone();
+                let route_events = ev_tx.clone();
+                let prompt = next_prompt.clone();
                 tokio::spawn(async move {
-                    let res = agent.run_turn(&next_prompt, turn_cancel).await;
-                    let _ = done_tx.send((agent, res));
+                    let picked = router::select_profile(
+                        &config,
+                        &route_client,
+                        &prompt,
+                        CancellationToken::new(),
+                    )
+                    .await;
+                    let result = Agent::start(
+                        StartOpts {
+                            paths,
+                            config,
+                            profile_name: Some(picked),
+                            workdir,
+                        },
+                        route_client,
+                        route_events,
+                    );
+                    let _ = done_tx.send(result);
                 });
+                routing_task = Some(done_rx);
+                routing_prompt = Some(next_prompt);
+                state.activity = "routing…".to_string();
+            } else {
+                let (done_rx, cancel) = spawn_model_turn(
+                    agent_slot.take().expect("session agent"),
+                    next_prompt,
+                    snapshots.as_ref(),
+                );
                 active_turn = Some((done_rx, cancel));
                 state.activity = "thinking…".to_string();
             }
@@ -324,7 +364,7 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
         let view = FrameView {
             profile: &state.profile,
             model: &state.model,
-            busy: active_turn.is_some(),
+            busy: active_turn.is_some() || routing_task.is_some(),
             tick,
             activity: &state.activity,
             streaming_tail: state.md.current_tail(),
@@ -435,6 +475,14 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
         }
     }
 
+    // Restore the terminal before printing a shell-friendly resume command.
+    let session_id = agent_slot
+        .as_ref()
+        .map(|agent| agent.session_id().to_string());
+    drop(_guard);
+    if let Some(id) = session_id {
+        println!("Resume with: gc --session {id}");
+    }
     Ok(())
 }
 
@@ -583,6 +631,8 @@ fn handle_agent_event(ev: AgentEvent, state: &mut HudState) {
                 .add_modifier(Modifier::BOLD);
             let line = if tool == "bash" {
                 Line::from(Span::styled(format!(" $ {command}"), title_style))
+            } else if tool == "edit" {
+                Line::from(Span::styled(format!(" edit {command}"), title_style))
             } else {
                 Line::from(vec![
                     Span::styled(format!(" {tool}"), title_style),
@@ -675,6 +725,40 @@ fn handle_agent_event(ev: AgentEvent, state: &mut HudState) {
             // activity area instead of adding repeated transcript rows.
             state.activity = format!("retrying {attempt}/{max_retries} in {wait_s:.1}s…");
         }
+        AgentEvent::EditPreview {
+            call_id,
+            path,
+            diff,
+            error,
+        } => {
+            let background = if error.is_some() {
+                TOOL_ERROR_BG
+            } else {
+                TOOL_SUCCESS_BG
+            };
+            state.pane.replace_tool_panel(
+                &call_id,
+                background,
+                crate::tui::edit_render::edit_panel_lines(&path, diff.as_ref(), error.as_deref()),
+            );
+        }
+        AgentEvent::EditResult {
+            call_id,
+            path,
+            diff,
+            error,
+        } => {
+            let background = if error.is_some() {
+                TOOL_ERROR_BG
+            } else {
+                TOOL_SUCCESS_BG
+            };
+            state.pane.replace_tool_panel(
+                &call_id,
+                background,
+                crate::tui::edit_render::edit_panel_lines(&path, diff.as_ref(), error.as_deref()),
+            );
+        }
         AgentEvent::Meter(snap) => {
             state.context_tokens = snap.last_context_tokens;
             state.context_window = snap.context_window;
@@ -700,4 +784,25 @@ fn push_user_prompt(pane: &mut TranscriptPane, text: &str) {
         );
     }
     pane.push_panel(Line::from(" "), USER_MESSAGE_BG);
+}
+
+fn spawn_model_turn(
+    mut agent: Agent<OpenAIChatClient>,
+    prompt: String,
+    snapshots: Option<&Snapshots>,
+) -> (oneshot::Receiver<TurnReturn>, CancellationToken) {
+    if let Some(snaps) = snapshots {
+        let _ = snaps.checkpoint(&format!(
+            "before turn {}",
+            prompt.chars().take(40).collect::<String>()
+        ));
+    }
+    let cancel = CancellationToken::new();
+    let turn_cancel = cancel.clone();
+    let (done_tx, done_rx) = oneshot::channel();
+    tokio::spawn(async move {
+        let res = agent.run_turn(&prompt, turn_cancel).await;
+        let _ = done_tx.send((agent, res));
+    });
+    (done_rx, cancel)
 }

@@ -379,6 +379,7 @@ async fn codemode_mounts_mcp_as_namespace_and_agent_lists_server_name() {
         turn: 1,
         registry: AddonRegistry::default(),
         mcp: McpRegistry::new(servers),
+        web: gamecode_core::WebClient::new().expect("web client"),
         store: SessionStore::new(tmp.path().join("sess/.state/store")),
         client: Arc::new(ScriptedClient::new(vec![])),
         sub_call_seq: Arc::new(AtomicUsize::new(0)),

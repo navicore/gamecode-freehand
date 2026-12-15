@@ -127,6 +127,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bstr"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214"
+dependencies = [
+ "memchr",
+ "serde_core",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -544,10 +554,12 @@ dependencies = [
  "clap",
  "crossterm",
  "gamecode-core",
+ "gamecode-edit",
  "ratatui",
  "serde_json",
  "tokio",
  "tokio-util",
+ "unicode-width",
  "vim-line",
 ]
 
@@ -556,6 +568,7 @@ name = "gamecode-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "gamecode-edit",
  "libc",
  "reqwest",
  "rquickjs",
@@ -567,6 +580,16 @@ dependencies = [
  "tokio",
  "tokio-util",
  "toml",
+]
+
+[[package]]
+name = "gamecode-edit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "similar",
+ "tempfile",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -1668,6 +1691,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "similar"
+version = "3.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bfe70f49889649adf3570fc2c89c7c8a858f05539d5b5befe3707c66483f24e"
+dependencies = [
+ "bstr",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2015,6 +2047,15 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-segmentation"

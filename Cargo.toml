@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/gamecode-core",
     "crates/gamecode",
+    "crates/gamecode-edit",
 ]
 
 [workspace.package]
@@ -24,9 +25,12 @@ rquickjs = { version = "0.15", features = ["futures", "parallel"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
+similar = "3.3"
 tempfile = "3.15"
 thiserror = "2.0"
 tokio = { version = "1.43", features = ["macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = "0.7"
 toml = "0.8"
+unicode-normalization = "0.1"
+unicode-width = "0.2"
 vim-line = { version = "7.7", features = ["history"] }

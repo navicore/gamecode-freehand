@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use gamecode_edit::DisplayDiff;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,6 +74,18 @@ pub enum AgentEvent {
     },
     TranscriptReverted {
         reason: String,
+    },
+    EditPreview {
+        call_id: String,
+        path: String,
+        diff: Option<DisplayDiff>,
+        error: Option<String>,
+    },
+    EditResult {
+        call_id: String,
+        path: String,
+        diff: Option<DisplayDiff>,
+        error: Option<String>,
     },
     Retry {
         attempt: u32,

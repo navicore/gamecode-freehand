@@ -58,8 +58,38 @@ pub fn tool_specs() -> Value {
         {
             "type": "function",
             "function": {
+                "name": "edit",
+                "description": "Preview and apply exact-text replacements in a file. oldText must match exactly and occur once in the original file. Returns a line-numbered diff; missing files, duplicate matches, overlaps, and no-change replacements fail explicitly.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string", "description": "File path relative to the session workdir (or absolute)." },
+                        "oldText": { "type": "string", "description": "Exact text to replace, for a single edit." },
+                        "newText": { "type": "string", "description": "Replacement text, for a single edit." },
+                        "edits": {
+                            "type": "array",
+                            "description": "Multiple disjoint replacements to apply in one call (alternative to oldText/newText).",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "oldText": { "type": "string" },
+                                    "newText": { "type": "string" }
+                                },
+                                "required": ["oldText", "newText"],
+                                "additionalProperties": false
+                            }
+                        }
+                    },
+                    "required": ["path"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "codemode",
-                "description": "Run an async ES2023 JavaScript body in an embedded QuickJS sandbox (no Node/fs/fetch globals). Use `await api()`, `await api(\"name\")`, or `await api({ query })` to inspect built-ins (`tools.bash`, `tools.ask`) and installed CLI add-ons (`tools.<name>(args)` or `tools.<ns>.<fn>(args)`). Batch concurrent calls with `Promise.allSettled`, filter/join results in JS so only what you `return` or `console.log()` enters context, and persist JSON across calls with `store(key, value)` / `load(key)`.",
+                "description": "Run an async ES2023 JavaScript body in an embedded QuickJS sandbox (no Node/fs/fetch globals). Use `await api()`, `await api(\"name\")`, or `await api({ query })` to inspect built-ins (`tools.bash`, `tools.edit`, `tools.ask`) and installed CLI add-ons (`tools.<name>(args)` or `tools.<ns>.<fn>(args)`). Batch concurrent calls with `Promise.allSettled`, filter/join results in JS so only what you `return` or `console.log()` enters context, and persist JSON across calls with `store(key, value)` / `load(key)`.",
                 "parameters": {
                     "type": "object",
                     "properties": {

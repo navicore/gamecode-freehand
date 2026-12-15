@@ -129,6 +129,9 @@ fn wire_builder_echoes_fills_and_strips_reasoning() {
     assert_eq!(body["messages"][2]["reasoning_content"], "");
     assert!(body["messages"][2]["reasoning_details"].is_array());
     assert_eq!(body["tools"][0]["function"]["name"], "bash");
+    assert_eq!(body["tools"][1]["function"]["name"], "edit");
+    assert_eq!(body["tools"][2]["function"]["name"], "codemode");
+    assert!(gamecode_core::DEFAULT_PROMPT.contains("Tools: bash, edit, codemode"));
 
     // echo_reasoning = false -> strips reasoning fields completely
     let req_strip = ChatRequest {

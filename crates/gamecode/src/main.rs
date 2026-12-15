@@ -1,6 +1,7 @@
 mod commands;
 mod mcp_cmd;
 mod tui;
+mod web_cmd;
 
 use std::env;
 use std::io::{self, Read};
@@ -17,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::commands::{AddonAction, TrustAction};
 use crate::mcp_cmd::McpAction;
+use crate::web_cmd::WebAction;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -77,6 +79,11 @@ enum Commands {
         #[command(subcommand)]
         action: McpAction,
     },
+    /// Search the web or fetch a readable URL directly
+    Web {
+        #[command(subcommand)]
+        action: WebAction,
+    },
     /// Run a one-shot, tool-free sidecar prompt against a configured profile
     Ask {
         /// Model profile name (defaults to default_profile)
@@ -116,6 +123,7 @@ async fn run() -> Result<ExitCode, CoreError> {
         Some(Commands::Skills { cwd }) => return commands::print_skills(&paths, cwd.as_deref()),
         Some(Commands::Addon { action }) => return commands::run_addon(&paths, action).await,
         Some(Commands::Mcp { action }) => return mcp_cmd::run_mcp(&paths, action).await,
+        Some(Commands::Web { action }) => return web_cmd::run_web(action).await,
         Some(Commands::Ask {
             profile,
             system,
@@ -276,6 +284,10 @@ fn render_stderr_event(ev: &AgentEvent) {
             eprintln!("[gc] retry {attempt}/{max_retries} in {wait_s:.1}s ({reason})");
         }
         AgentEvent::Meter(snap) => eprintln!("{}", snap.status_line),
+        AgentEvent::EditPreview {
+            error: Some(err), ..
+        } => eprintln!("[gc] edit error: {err}"),
+        AgentEvent::EditResult { .. } | AgentEvent::EditPreview { error: None, .. } => {}
         AgentEvent::TextDelta(_) | AgentEvent::ReasoningDelta(_) | AgentEvent::Finished(_) => {}
     }
 }

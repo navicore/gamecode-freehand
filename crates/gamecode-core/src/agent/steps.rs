@@ -9,6 +9,7 @@ use crate::agent::Agent;
 use crate::bash::{self, BashArgs};
 use crate::codemode::bridge::CodemodeHost;
 use crate::codemode::{self, SessionStore};
+use crate::edit;
 use crate::error::{ApiError, CoreError};
 use crate::events::{AgentEvent, StopReason, TurnOutcome};
 use crate::provider::wire::build_request_body;
@@ -202,6 +203,7 @@ impl<C: ChatClient + 'static> Agent<C> {
         match call.function.name.as_str() {
             "bash" => self.dispatch_bash(call, call_idx, cancel).await,
             "codemode" => self.dispatch_codemode(call, call_idx, cancel).await,
+            "edit" => self.dispatch_edit(call, call_idx, cancel).await,
             other => Ok(format!("unknown tool '{other}'")),
         }
     }
@@ -332,6 +334,7 @@ impl<C: ChatClient + 'static> Agent<C> {
             turn: self.session.meta.turn,
             registry: self.addons.clone(),
             mcp: self.mcp.clone(),
+            web: self.web.clone(),
             store: SessionStore::new(self.session.root.join(".state").join("store")),
             client: self.client.clone(),
             sub_call_seq: Arc::new(AtomicUsize::new(0)),
@@ -367,6 +370,84 @@ impl<C: ChatClient + 'static> Agent<C> {
             }),
         )?;
         Ok(res.output)
+    }
+
+    async fn dispatch_edit(
+        &mut self,
+        call: &ToolCall,
+        _call_idx: usize,
+        cancel: CancellationToken,
+    ) -> Result<String, CoreError> {
+        if cancel.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        let args = match edit::parse_args(&call.function.arguments) {
+            Ok(args) => args,
+            Err(message) => return Ok(message),
+        };
+        let output_path = self.session.meta.workdir.join(&args.path);
+        let _ = self.events.send(AgentEvent::ToolStart {
+            call_id: call.id.clone(),
+            tool: "edit".to_string(),
+            description: format!("edit {}", args.path),
+            command: args.path.clone(),
+            output_path,
+        });
+        self.journal(
+            "tool_call",
+            json!({ "tool": "edit", "path": args.path, "edits": args.edits.len() }),
+        )?;
+
+        let preview = edit::preview(&self.session.meta.workdir, &args);
+        let preview_diff = preview.diff.clone();
+        let preview_error = preview.error.clone();
+        let _ = self.events.send(AgentEvent::EditPreview {
+            call_id: call.id.clone(),
+            path: args.path.clone(),
+            diff: preview_diff.clone(),
+            error: preview_error.clone(),
+        });
+
+        if let Some(error) = preview_error {
+            let _ = self.events.send(AgentEvent::EditResult {
+                call_id: call.id.clone(),
+                path: args.path.clone(),
+                diff: preview_diff,
+                error: Some(error.clone()),
+            });
+            self.journal("tool_error", json!({ "tool": "edit", "error": error }))?;
+            return Ok(error);
+        }
+
+        match edit::execute(preview) {
+            Ok(diff) => {
+                let _ = self.events.send(AgentEvent::EditResult {
+                    call_id: call.id.clone(),
+                    path: args.path.clone(),
+                    diff: Some(diff),
+                    error: None,
+                });
+                self.journal(
+                    "tool_result",
+                    json!({ "tool": "edit", "path": args.path, "ok": true }),
+                )?;
+                Ok(format!(
+                    "Successfully replaced {} block(s) in {}.",
+                    args.edits.len(),
+                    args.path
+                ))
+            }
+            Err(error) => {
+                let _ = self.events.send(AgentEvent::EditResult {
+                    call_id: call.id.clone(),
+                    path: args.path.clone(),
+                    diff: preview_diff,
+                    error: Some(error.clone()),
+                });
+                self.journal("tool_error", json!({ "tool": "edit", "error": error }))?;
+                Ok(error)
+            }
+        }
     }
 
     pub(super) fn sync_transcript(&mut self, when: &str) -> Result<(), CoreError> {

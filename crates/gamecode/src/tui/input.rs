@@ -62,6 +62,10 @@ impl InputEditor {
         self.text.is_empty()
     }
 
+    pub fn cursor_byte(&self) -> usize {
+        clamp_char_boundary(&self.text, self.vim.cursor().min(self.text.len()))
+    }
+
     pub fn is_normal_mode(&self) -> bool {
         self.vim.status() == "NORMAL"
     }

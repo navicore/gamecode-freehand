@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 chrono.workspace = true
+gamecode-edit = { path = "../gamecode-edit" }
 libc.workspace = true
 reqwest.workspace = true
 rquickjs.workspace = true

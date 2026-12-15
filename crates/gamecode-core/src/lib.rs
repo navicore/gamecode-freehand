@@ -7,6 +7,7 @@ pub mod commands;
 pub mod compaction;
 pub mod config;
 pub mod context;
+pub mod edit;
 pub mod error;
 pub mod events;
 pub mod hooks;
@@ -18,6 +19,7 @@ pub mod session;
 pub mod snapshots;
 pub mod transcript;
 pub mod trust;
+pub mod web;
 
 pub use addons::{AddonDescriptor, AddonEntry, AddonRegistry, ToolSpec};
 pub use agent::{Agent, ResumeOpts, StartOpts};
@@ -37,6 +39,9 @@ pub use session::{Meta, SessionDir, SessionSummary};
 pub use snapshots::{SnapshotEntry, Snapshots};
 pub use transcript::{Message, ToolCall, ToolCallFunction, Transcript};
 pub use trust::TrustStore;
+pub use web::{
+    FetchOptions, FetchResponse, SearchOptions, SearchResponse, SearchResult, WebClient,
+};
 
 /// Descriptive runtime system prompt inspired by Microsoft FreeHand.
 /// `{transcript_path}` is substituted with the session's `transcript.json` path.
@@ -47,9 +52,8 @@ How you approach the task, how you use your context, and so on are all yours to 
 restrict how you complete the task; your goal is to complete it as efficiently and accurately as \
 possible, giving it your best effort.
 
-Tools: bash, codemode. Use codemode to batch concurrent calls, filter large outputs before they \
-enter context, persist scratch state with store/load, or call installed CLI add-ons and sidecar \
-model profiles (call `await api()` inside codemode to inspect available tools).
+Tools: bash, edit, codemode. Use edit for targeted file replacements when you want an exact-match diff preview. \
+Use codemode to batch concurrent calls, filter large outputs before they enter context, persist scratch state with store/load, or call installed CLI add-ons and sidecar model profiles (call `await api()` inside codemode to inspect available tools).
 
 Your editable context is stored in {transcript_path}. The framework writes it after every turn. \
 You can edit it to remove, shorten or reorganize anything; if the file changes, your version is \

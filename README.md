@@ -265,3 +265,9 @@ Repository instructions complement global instructions; they do not replace them
 - [Design records](docs/design/): detailed decisions behind each implemented subsystem.
 
 For development, run `just ci` to execute the same formatting, lint, license, test, and build checks as Forgejo Actions.
+
+## Documentation
+
+The rendered documentation is published at <https://docs.navicore.tech/gamecode-freehand/>.
+
+Build it locally with `just docs`, or use `just docs-serve` for live reload. The site combines the hand-maintained content in `docs/` with a generated copy of this README. Run `just gen-docs` to regenerate `docs/README.md`; never edit that generated file directly.

@@ -49,3 +49,17 @@ stats:
     @echo "=== Module tree ==="
     @cargo modules structure -p gamecode-core --lib 2>/dev/null \
       || echo "(install cargo-modules for the module tree: cargo install cargo-modules)"
+
+# Regenerate generated docs (README, examples) from source
+gen-docs:
+    ./scripts/generate-docs.sh
+
+# Build the mdbook site into ./book/ (what CI publishes)
+docs: gen-docs
+    @echo "Building documentation..."
+    mdbook build
+    @echo "✅ Documentation built in book/"
+
+# Serve locally with live reload
+docs-serve: gen-docs
+    mdbook serve --open

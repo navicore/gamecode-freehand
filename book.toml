@@ -1,0 +1,26 @@
+[book]
+title = "gamecode-freehand"
+description = "A minimal coding-agent harness for frontier models, written in Rust"
+authors = ["Ed Sweeney"]
+src = "docs"
+language = "en"
+
+[build]
+build-dir = "book"
+
+[output.html]
+default-theme = "rust"
+preferred-dark-theme = "ayu"
+git-repository-icon = "fas-code-fork"
+git-repository-url = "https://git.navicore.tech/navicore/gamecode-freehand"
+edit-url-template = "https://git.navicore.tech/navicore/gamecode-freehand/_edit/main/{path}"
+site-url = "/gamecode-freehand/"
+
+[output.html.fold]
+enable = true
+level = 1
+
+[output.html.search]
+enable = true
+limit-results = 30
+boost-hierarchy = 2

@@ -2,7 +2,7 @@
 
 ## Current State
 
-Phases 1 through 4 are complete (`crates/gamecode-core` + `crates/gamecode` + `crates/gamecode-edit`, binary `gc`): headless & interactive split-pane `ratatui` UI (velocity-accelerated trackpad transcript scrolling + pinned `vim-line` modal input + in-place `/` & `?` search), Markdown `/commands` & `@` file mentions, non-invasive shadow-store `/undo` & `/diff`, optional pre-session `[router]`, folder trust + `AGENTS.md`/`SKILL.md`, executable user hooks, overflow compaction, Unix CLI add-ons (`gc addon`), default-on embedded `rquickjs` `codemode`, pure-Rust MCP bridge (`gc mcp`), native web search/fetch (`gc web`, `tools.web.*`), and native exact-text edit previews (`edit`, `tools.edit`) all passing `just ci` (54 offline tests). Optional future work: ACP v1 editor bridge.
+Phases 1 through 4 are complete (`crates/gamecode-core` + `crates/gamecode` + `crates/gamecode-edit`, binary `gc`): headless & interactive split-pane `ratatui` UI (velocity-accelerated trackpad transcript scrolling + pinned `vim-line` modal input + in-place `/` & `?` search), Markdown `/commands` & `@` file mentions, non-invasive shadow-store `/undo` & `/diff`, optional pre-session `[router]`, folder trust + `AGENTS.md`/`SKILL.md`, executable user hooks, overflow compaction, Unix CLI add-ons (`gc addon`), default-on embedded `rquickjs` `codemode`, pure-Rust MCP bridge (`gc mcp`), native web search/fetch (`gc web`, `tools.web.*`), and native exact-text edit previews (`edit`, `tools.edit`) all passing `just ci` (57 offline tests). Optional future work: ACP v1 editor bridge.
 
 ## Phase 1 — Headless Core MVP (`-p` mode) — *Done*
 

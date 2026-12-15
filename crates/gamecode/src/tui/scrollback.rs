@@ -14,6 +14,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use crate::tui::mouse_select::MouseSelection;
 use crate::tui::render::wrap_line;
 
 const GESTURE_GAP_MS: u128 = 200;
@@ -90,7 +91,7 @@ impl SearchState {
     }
 }
 
-const MOUSE_CAPTURE_ENABLE: &str = "\x1b[?1000h\x1b[?1006h";
+const MOUSE_CAPTURE_ENABLE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
 const MOUSE_CAPTURE_DISABLE: &str = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1015l\x1b[?1000l";
 
 pub fn enable_wheel_capture<W: io::Write>(stdout: &mut W) -> io::Result<()> {
@@ -144,6 +145,7 @@ pub struct TranscriptPane {
     /// `0` means pinned to the bottom (auto-follow). Positive values scroll up by N display rows.
     scroll_from_bottom: usize,
     wheel: WheelAccelerator,
+    pub selection: MouseSelection,
     pub search: SearchState,
     pub search_prompt: Option<SearchDir>,
     pub search_buf: String,
@@ -323,8 +325,15 @@ impl TranscriptPane {
         let top = self.top_row(view_h);
         let end = (top + view_h).min(total);
         (top..end)
-            .map(|i| highlight_line(&self.wrapped[i], &self.plain[i], &self.search, i))
+            .map(|i| {
+                let highlighted = highlight_line(&self.wrapped[i], &self.plain[i], &self.search, i);
+                self.selection.highlight_line(i, &highlighted)
+            })
             .collect()
+    }
+
+    pub fn plain_lines(&self) -> &[String] {
+        &self.plain
     }
 
     pub fn dump_plain(&self) -> String {

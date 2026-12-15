@@ -1,6 +1,7 @@
 pub mod edit_render;
 pub mod input;
 pub mod input_wrap;
+pub mod mouse_select;
 pub mod render;
 pub mod scrollback;
 pub mod slash;
@@ -33,6 +34,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::tui::input::{EditorOutcome, InputEditor, scan_project_files};
+use crate::tui::mouse_select::clipboard_osc52;
 use crate::tui::render::{FrameView, MarkdownStreamer, render_screen};
 use crate::tui::scrollback::{
     CUSTOM_MESSAGE_BG, SearchDir, TOOL_ERROR_BG, TOOL_PENDING_BG, TOOL_SUCCESS_BG, TranscriptPane,
@@ -396,11 +398,33 @@ pub async fn run_interactive(opts: InteractiveOpts) -> Result<(), CoreError> {
         let mut quit = false;
         loop {
             match event::read()? {
-                Event::Mouse(m) => match m.kind {
-                    MouseEventKind::ScrollUp => state.pane.wheel_scroll(true, last_view_h),
-                    MouseEventKind::ScrollDown => state.pane.wheel_scroll(false, last_view_h),
-                    _ => {}
-                },
+                Event::Mouse(m) => {
+                    let row = state.pane.top_row(last_view_h) + m.row as usize;
+                    let col = m.column as usize;
+                    match m.kind {
+                        MouseEventKind::ScrollUp => state.pane.wheel_scroll(true, last_view_h),
+                        MouseEventKind::ScrollDown => state.pane.wheel_scroll(false, last_view_h),
+                        MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
+                            state.pane.selection.start(row, col);
+                        }
+                        MouseEventKind::Drag(crossterm::event::MouseButton::Left) => {
+                            state.pane.selection.drag(row, col);
+                        }
+                        MouseEventKind::Up(crossterm::event::MouseButton::Left) => {
+                            if let Some(text) =
+                                state.pane.selection.copy_text(state.pane.plain_lines())
+                            {
+                                let count = text.chars().count();
+                                let escape = clipboard_osc52(&text);
+                                let mut stdout = io::stdout();
+                                let _ = stdout.write_all(escape.as_bytes());
+                                let _ = stdout.flush();
+                                state.activity = format!("Copied {count} characters");
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 Event::Paste(text) => editor.insert_str(&text),
                 Event::Key(key)
                     if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>

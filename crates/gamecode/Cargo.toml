@@ -13,6 +13,7 @@ name = "gc"
 path = "src/main.rs"
 
 [dependencies]
+base64.workspace = true
 clap.workspace = true
 crossterm.workspace = true
 gamecode-core = { path = "../gamecode-core" }

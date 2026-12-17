@@ -268,6 +268,10 @@ For development, run `just ci` to execute the same formatting, lint, license, te
 
 ## Documentation
 
-The rendered documentation is published at <https://docs.navicore.tech/gamecode-freehand/>.
+The rendered documentation is published at <https://docs.navicore.tech/gamecode-freehand>.
 
 Build it locally with `just docs`, or use `just docs-serve` for live reload. The site combines the hand-maintained content in `docs/` with a generated copy of this README. Run `just gen-docs` to regenerate `docs/README.md`; never edit that generated file directly.
+
+<!-- docs:skip-start -->
+The authoritative source repository is [git.navicore.tech](https://git.navicore.tech/navicore/gamecode-freehand). A mirror is published to [GitHub](https://github.com/navicore/gamecode-freehand), but GitHub is not the authoritative repository.
+<!-- docs:skip-end -->
